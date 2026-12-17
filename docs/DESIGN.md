@@ -1,8 +1,8 @@
 # xiq-se-mcp — Design Brief
 
 > Status (2026-12-17): roadmap steps 1 and 2 done (NBI client, audit, `check_connection`, profiles, `list_profiles`).
-> Next step: the generic tools `search_api`, `describe_type`, `run_query` (step 3). Login through a profile has not been
-> tried against a real XIQ-SE yet.
+> Next step: the generic tools `search_api`, `describe_type`, `run_query` (step 3). Login through a profile and `check_connection`
+> verified in the lab (26.11.10.77, Basic auth).
 
 ## 1. Goal
 
@@ -77,6 +77,13 @@ Schema docs: https://documentation.extremenetworks.com/XIQ-SE_API/25.5.10/GraphQ
   `ExecutionResult.activityResults[].output / deviceResults` carry results.
 - `inventory`: `archives` (metadata only — **no config content**). Mutation `createArchive` ("perform inventory archive on one or more devices").
 - Not in NBI: CLI execution, config content retrieval, config restore, FlexView.
+
+### Verified in the lab (XIQ-SE 26.11.10.77, 2026-12-17)
+
+- A Basic-auth profile (`root`) passes `profile test`, and the `check_connection` tool works end to end over MCP,
+  including `administration.serverInfo { version }`. TLS verification off (self-signed certificate).
+- The findings in the next subsection were made on the older version and have **not** been re-checked on 26.11 (OAuth
+  included).
 
 ### Verified in the lab (XIQ-SE 26.02.10.41, 2026-10-28, no devices yet)
 
@@ -250,7 +257,7 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 5. Access Control read tools, if still needed
 6. Prompts
 7. Mock GraphQL server (from a small hand-written schema, not Extreme's file) for CI + eval set of natural-language prompts → expected tool calls
-8. Write mode (plan/apply) for initial mutations
+8. Write mode (plan/apply) for initial mutations. Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
 9. Workflow tools, then companion workflows (CLI show, archived config)
 10. MCPB packaging (per-platform keyring binaries; how Desktop-only users without Node add profiles), README, CONTRIBUTING, release
 
