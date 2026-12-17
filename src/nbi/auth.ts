@@ -165,7 +165,7 @@ export class OAuthClientCredentials implements AuthProvider {
       if (response.status === 401 || response.status === 403) {
         throw new NbiError("auth", `XIQ-SE rejected the OAuth client (HTTP ${response.status})`, {
           httpStatus,
-          hint: "Check XIQSE_CLIENT_ID / XIQSE_CLIENT_SECRET in Administration -> Client API Access.",
+          hint: "Check the client ID and secret in Administration -> Client API Access.",
         });
       }
       if (!response.ok) {

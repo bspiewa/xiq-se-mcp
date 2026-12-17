@@ -7,3 +7,6 @@ coverage/
 .env.*
 !.env.example
 *.mcpb
+.DS_Store
+# Downloaded from XIQ-SE, copyright Extreme Networks
+schema.idl

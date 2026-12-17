@@ -2,6 +2,7 @@ import { MockAgent } from "undici";
 import type { AuditEntry, AuditLog } from "../src/audit.js";
 import type { Logger } from "../src/logger.js";
 import type { HttpOptions } from "../src/nbi/http.js";
+import type { SecretStore } from "../src/secrets.js";
 
 export const BASE_URL = "https://xiqse.test:8443";
 
@@ -49,4 +50,18 @@ export function headerOf(req: { headers?: unknown }, name: string): string | und
     }
   }
   return undefined;
+}
+
+/** Secret store that keeps secrets in memory. */
+export class MemorySecretStore implements SecretStore {
+  readonly values = new Map<string, string>();
+  async get(profile: string): Promise<string | undefined> {
+    return this.values.get(profile);
+  }
+  async set(profile: string, secret: string): Promise<void> {
+    this.values.set(profile, secret);
+  }
+  async delete(profile: string): Promise<void> {
+    this.values.delete(profile);
+  }
 }

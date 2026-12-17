@@ -35,8 +35,8 @@ Optional exception: importing companion **workflows** into XIQ-SE (a supported c
 | Language / SDK        | **TypeScript** on Node.js LTS (≥20), official `@modelcontextprotocol/sdk`, `zod` for input/output schemas, `fetch` + `Agent` from the `undici` package for TLS options (Node's global fetch does not reliably accept an Agent from another undici version). TypeScript pinned to 6.0.x until typescript-eslint supports 7.x. Keep code idiomatic but readable |
 | Transport             | stdio                                                                                                                                                                                                                                                                                                                                                                                             |
 | Distribution          | **MCPB bundle** for one-click Claude Desktop install (Desktop ships Node, secrets in OS keychain via `user_config`) — main reason for choosing TypeScript; also published to npm and runnable via `npx xiq-se-mcp` (Claude Code). Package/bin name `xiq-se-mcp`                                                                                                                                   |
-| Instances             | **One process = one XIQ-SE instance.** No profile switching. Register the server multiple times (Desktop) or use a per-customer folder with `.mcp.json` (Claude Code)                                                                                                                                                                                                                             |
-| Writes                | **Disabled by default.** Write tools are not even registered unless `XIQSE_ENABLE_WRITES=true`                                                                                                                                                                                                                                                                                                    |
+| Instances             | **One server, many profiles; one profile = one XIQ-SE instance** (changed 2026-12-17, was one process per instance). Every tool takes a required `profile` argument. No "current" profile, no default, no switching, so a call can never silently hit the wrong customer. Each profile has its own client, token, TLS settings and audit log                                                      |
+| Writes                | **Disabled by default**, enabled per profile (`enableWrites`). Write tools are registered only if some profile enables writes, and must check the flag of the profile named in the call                                                                                                                                                                                                           |
 | Write confirmation    | Both: MCP `destructiveHint` annotation (host asks the user) **and** two-step `plan_change` → `apply_change(token)`                                                                                                                                                                                                                                                                                |
 | TLS                   | Customers use self-signed certs → verification **off by default**, with a loud warning; optional `XIQSE_CA_CERT` to pin a CA                                                                                                                                                                                                                                                                      |
 | Audit                 | Every call (query, timestamp, result status) appended to a local JSONL audit log                                                                                                                                                                                                                                                                                                                  |
@@ -120,7 +120,7 @@ Curated tools for frequent tasks + generic tools for the long tail of the schema
 |                | `run_query`                                            | Arbitrary GraphQL `query`; mutations rejected by parser                       |
 | Workflow       | `list_workflows`, `describe_workflow`, `get_execution` | Read workflow definitions and results                                         |
 
-### Write (registered only with `XIQSE_ENABLE_WRITES=true`)
+### Write (registered only if a profile has `enableWrites`)
 
 - `plan_change` / `apply_change(token)` (`destructiveHint: true`)
 - Initial supported changes: add/remove MAC in end-system group, `reauthenticate`, `rediscoverDevices`, `createArchive` (backup)
@@ -146,7 +146,25 @@ Shipped in the repo for import into XIQ-SE; tools appear only if the server dete
 - Config commands workflow — write-gated, two-step confirm.
 - Restore: **out of scope** (too destructive).
 
-## 7. Configuration (env vars)
+## 7. Configuration
+
+### Profiles (normal use)
+
+Managed with `xiq-se-mcp profile add | list | test | remove`. `add` prompts for the client secret / password,
+checks the login and saves only if it works (`--no-check` skips the check). Restart the MCP server after a change.
+
+- `~/.xiq-se-mcp/profiles.json` (or `XIQSE_PROFILES_FILE`): host, port, auth type, client ID / username, TLS,
+  `outputDir`, `enableWrites`, `readOnlyWorkflows`. Unknown keys are rejected, so a secret cannot be put there by mistake.
+- Secret: OS credential store (Keychain / Credential Manager / Secret Service) via `@napi-rs/keyring`, service
+  `xiq-se-mcp`, account = profile name. Read on first use of the profile; a failure affects only that profile.
+- Profile names are lowercase, because they are also file names (audit log, output folder).
+- On macOS the Keychain may ask for permission when a different Node binary (e.g. the one in Claude Desktop) reads the secret.
+
+With profiles, only `XIQSE_LOG_LEVEL`, `XIQSE_TIMEOUT_MS` and `XIQSE_PROFILES_FILE` are read from the environment.
+
+### Environment variables (single instance, no profiles file)
+
+Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI and quick tests.
 
 | Var                                      | Meaning                                                               |
 | ---------------------------------------- | --------------------------------------------------------------------- |
@@ -165,7 +183,7 @@ Shipped in the repo for import into XIQ-SE; tools appear only if the server dete
 
 ## 8. Roadmap
 
-1. Scaffold: npm + TypeScript (strict, ESM), `src/` layout, `tsx` for dev, `vitest` for tests, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log — **done**, plus read-only `check_connection` tool
+1. Scaffold: npm + TypeScript (strict, ESM), `src/` layout, `tsx` for dev, `vitest` for tests, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log — **done**, plus read-only `check_connection` tool; profiles with secrets in the OS credential store — **done**
 2. Network read tools + `inventory_summary` + export
 3. Access Control read tools
 4. Generic schema tools + `run_query`
@@ -173,7 +191,7 @@ Shipped in the repo for import into XIQ-SE; tools appear only if the server dete
 6. Mock GraphQL server (from `schema.idl` dump) for CI + eval set of natural-language prompts → expected tool calls
 7. Write mode (plan/apply) for initial mutations
 8. Workflow tools, then companion workflows (CLI show, archived config)
-9. MCPB packaging, README, CONTRIBUTING, release
+9. MCPB packaging (per-platform keyring binaries; how Desktop-only users without Node add profiles), README, CONTRIBUTING, release
 
 ## 9. Open questions (to verify in the lab)
 

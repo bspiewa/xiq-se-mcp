@@ -47,14 +47,14 @@ function errorCode(err: unknown): string | undefined {
 
 function networkHint(code: string | undefined): string | undefined {
   if (code && TLS_ERROR_CODES.has(code)) {
-    return "TLS certificate verification failed. Set XIQSE_CA_CERT to the CA that signed the XIQ-SE certificate, or unset XIQSE_TLS_VERIFY for self-signed certificates.";
+    return "TLS certificate verification failed. Configure the CA that signed the XIQ-SE certificate, or turn verification off for self-signed certificates.";
   }
   switch (code) {
     case "ENOTFOUND":
     case "EAI_AGAIN":
-      return "Host name not resolved. Check XIQSE_HOST and DNS / VPN.";
+      return "Host name not resolved. Check the host name and DNS / VPN.";
     case "ECONNREFUSED":
-      return "Connection refused. Check XIQSE_PORT (default 8443) and that XIQ-SE is running.";
+      return "Connection refused. Check the port (default 8443) and that XIQ-SE is running.";
     case "ETIMEDOUT":
     case "EHOSTUNREACH":
     case "ENETUNREACH":

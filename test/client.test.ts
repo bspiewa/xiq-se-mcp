@@ -131,7 +131,7 @@ describe("NbiClient.query", () => {
 
     await expect(client.query("{ a }")).rejects.toMatchObject({
       kind: "network",
-      details: { hint: expect.stringMatching(/XIQSE_PORT/) },
+      details: { hint: expect.stringMatching(/Check the port/) },
     });
     expect(audit.entries[0]).toMatchObject({ status: "network_error" });
   });

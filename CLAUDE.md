@@ -12,8 +12,8 @@ Project: **xiq-se-mcp** — unofficial open-source MCP server for ExtremeCloud I
 - Dev: `tsx` to run, `vitest` for tests, ESLint + Prettier. Scripts: `npm run dev | build | test | lint`.
 - Distribution: MCPB bundle for Claude Desktop (primary) and npm package `xiq-se-mcp` (`npx xiq-se-mcp`).
 - Prefer clear, idiomatic code over clever tricks.
-- One server process = one XIQ-SE instance (configured via env vars). No profile switching.
-- **Read-only by default.** Write tools are only registered when `XIQSE_ENABLE_WRITES=true`, and use plan → apply with a one-time token plus `destructiveHint`.
+- One server serves many **profiles**; one profile = one XIQ-SE instance. Every tool takes a required `profile` argument — never add a "current profile", a default, or a switch tool. Secrets live in the OS credential store, never in the profiles file.
+- **Read-only by default.** Writes are enabled per profile (`enableWrites`). Write tools are only registered when some profile enables them, must check the flag of the profile named in the call, and use plan → apply with a one-time token plus `destructiveHint`.
 - Always pass values via **GraphQL variables**; never build queries by string concatenation.
 - TLS verification is off by default (self-signed certs are the norm) but log a clear warning; support `XIQSE_CA_CERT`.
 - No telemetry. Never log secrets or tokens. Audit every NBI call to a local JSONL log.

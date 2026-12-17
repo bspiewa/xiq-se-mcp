@@ -1,7 +1,8 @@
 /**
- * Server configuration, read once at startup from environment variables.
+ * Configuration of one XIQ-SE instance, as a single flat object.
  *
- * One process = one XIQ-SE instance, so this is a single flat config object.
+ * It comes either from environment variables (one instance) or from a profile,
+ * which `profiles.ts` maps onto the same settings.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -57,6 +58,12 @@ const optionalString = z
   .transform((v) => (v === "" ? undefined : v))
   .optional();
 
+/** Like `optionalString`, but keeps spaces: they may be part of a password. */
+const optionalSecret = z
+  .string()
+  .transform((v) => (v === "" ? undefined : v))
+  .optional();
+
 const boolFlag = (defaultValue: boolean) =>
   optionalString.transform((v, ctx) => {
     if (v === undefined) return defaultValue;
@@ -80,9 +87,9 @@ const EnvSchema = z.object({
   XIQSE_LABEL: optionalString,
   XIQSE_AUTH: optionalString.pipe(z.enum(["oauth", "basic"]).default("oauth")),
   XIQSE_CLIENT_ID: optionalString,
-  XIQSE_CLIENT_SECRET: optionalString,
+  XIQSE_CLIENT_SECRET: optionalSecret,
   XIQSE_USERNAME: optionalString,
-  XIQSE_PASSWORD: optionalString,
+  XIQSE_PASSWORD: optionalSecret,
   XIQSE_TLS_VERIFY: boolFlag(false),
   XIQSE_CA_CERT: optionalString,
   XIQSE_OUTPUT_DIR: optionalString,
@@ -96,6 +103,13 @@ const EnvSchema = z.object({
 });
 
 type Env = z.infer<typeof EnvSchema>;
+
+/** Process-wide log level; the other settings belong to an instance. */
+export function loadLogLevel(source: Record<string, string | undefined> = process.env): LogLevel {
+  const parsed = EnvSchema.shape.XIQSE_LOG_LEVEL.safeParse(source.XIQSE_LOG_LEVEL);
+  if (!parsed.success) throw new ConfigError("XIQSE_LOG_LEVEL must be debug, info, warn or error");
+  return parsed.data;
+}
 
 /** Expand a leading `~` to the home directory and make the path absolute. */
 export function expandPath(path: string): string {
