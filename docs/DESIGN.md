@@ -1,6 +1,8 @@
 # xiq-se-mcp — Design Brief
 
-> Status: scaffold done (roadmap step 1, tool `check_connection`). Next step: validate against a lab XIQ-SE instance, then network read tools.
+> Status (2026-12-17): roadmap steps 1 and 2 done (NBI client, audit, `check_connection`, profiles, `list_profiles`).
+> Next step: the generic tools `search_api`, `describe_type`, `run_query` (step 3). Login through a profile has not been
+> tried against a real XIQ-SE yet.
 
 ## 1. Goal
 
@@ -100,9 +102,69 @@ Schema docs: https://documentation.extremenetworks.com/XIQ-SE_API/25.5.10/GraphQ
   `[]` for an OAuth client with role `NetSightUser`. An empty list therefore does not prove that nothing exists — tools must
   say "empty (may be limited by the account's permissions)" and `check_connection` shows the roles.
 
+### From `schema.idl` of 26.11.10.77 (read 2026-12-16)
+
+- 268 operations two levels deep (`<area>.<field>`): 141 queries, 127 mutations.
+- Descriptions are plain `#` comments, not `"""` strings, so a standard GraphQL parser **drops them** — extract them separately.
+  126 of 127 mutations have one, but only 57 of 141 queries (`devices`, `endSystemByMac` and others have none).
+- **Queries are not always read-only.** In `policy`, `openDomain` / `closeDomain` manage a server-side cached domain
+  (`closeDomain` with `discardChanges` loses unsaved work), `verifyDomain` starts an operation, `cancelEnforceVerify`
+  aborts one, and `enforceVerifyDomainResult` returns a finished result only once. Most other policy queries open and cache
+  the domain by default. Rejecting mutations alone therefore does not make `run_query` read-only.
+- **Secrets are readable through queries**, e.g. `loginPassword`, `enablePassword`, `configPassword`, `authPassword`,
+  `privPassword`, `communityName`, `sharedSecret`, `appSecret`, `adminPassword`, `fabricAuthKey`, `hashedPassword`, and
+  `…Encrypted` variants. `Json` fields and "key=value" string lists (`…AsProperties`, `…ArrByMac`) can also carry sensitive values.
+- End systems have server-side paging: `accessControl.endSystems(firstResult, maxResults)`; groups page by cursor
+  (`endSystemGroups`, `endSystemGroupEntries`). `network.devices` still takes no arguments.
+- Still no alarm or event-log query.
+- The file carries an Extreme copyright notice: it is git-ignored and must not be committed. Download it from an instance
+  (`GET /nbi/graphql/schema.idl`, `NbiClient.fetchSchema()`).
+
 ## 5. Tool design (hybrid pattern)
 
-Curated tools for frequent tasks + generic tools for the long tail of the schema.
+Generic tools are the core and cover the whole NBI without one MCP tool per operation. The idea comes from the Meraki MCP
+(`semantic_search` + `execute_api`), adapted to GraphQL: search returns a ready-to-run query, because the caller must also
+choose fields. Curated tools are added only where we need logic of our own (aggregation, filtering, paging, export).
+Every tool takes `profile`, except `list_profiles`.
+
+### Generic tools
+
+- `search_api(profile, query)` — ranked operations with description, arguments, types and a **query template**. Queries and
+  mutations are ranked separately: in one list, `deleteDevices` came first for "which devices are offline". Mutations are
+  marked as needing write mode. Ask the model (tool description) to search in English.
+- `describe_type(profile, name)` — fields of a type, enum or input.
+- `run_query(profile, query, variables)` — must:
+  - parse with the `graphql` package and validate against the schema. Do not reuse `operationKind()` in `src/nbi/client.ts`:
+    it looks only at the first keyword, so a mutation placed after a fragment counts as a query (fine for audit, not for safety);
+  - run only operations on an **allowlist** (see the policy queries in §4);
+  - refuse secret fields, and filter `Json` and "key=value" results;
+  - cap the response size and point to export for more.
+- The index is built from each profile's own schema, since customers run different versions; cache it by schema hash.
+- Write our own short descriptions for important operations that have none. This helps any search method.
+
+### Search method: text search first, embeddings to be measured
+
+35 administrator questions (`docs/search-eval.json`); right operation in the top 5:
+
+| Variant                                               | English | Polish |
+| ----------------------------------------------------- | ------- | ------ |
+| BM25, queries and mutations in one list               | 17      | —      |
+| BM25, queries and mutations ranked separately         | 24      | 9      |
+| Same + synonym dictionary (tuned on these questions!) | 33      | 9      |
+
+The last row is optimistic, because the dictionary was written with the questions in view; measure again on new questions.
+In the first row, adding names of result fields to the index made results slightly worse (16).
+
+Open: local embeddings (`all-MiniLM-L6-v2`, English, 23 MB, or `multilingual-e5-small`, 118 MB, both quantized ONNX), alone or
+combined with BM25. Speed is not a concern; the cost is package size and native ONNX Runtime binaries per platform (WASM is
+the portable alternative). A model must ship inside the package: downloading it at runtime would break "talks only to
+XIQ-SE" and fail on isolated networks. The maintainer leans towards semantic search, but has not yet approved downloading
+the models for the comparison. The tool interface is the same either way, so this does not block the work.
+
+### Curated tools
+
+`get_device`, `get_device_vlans`, `list_sites` and most Access Control tools below may turn out unnecessary once the generic
+tools work; decide then.
 
 ### Read-only (`readOnlyHint: true`)
 
@@ -113,11 +175,9 @@ Curated tools for frequent tasks + generic tools for the long tail of the schema
 |                | `get_device`                                           | Details by IP or name                                                         |
 |                | `get_device_vlans`                                     | VLANs / ports of a device                                                     |
 |                | `list_sites`                                           | Site tree                                                                     |
-|                | `export_inventory`                                     | Full inventory to CSV (XLSX optional) in `XIQSE_OUTPUT_DIR`                   |
+|                | `export_inventory`                                     | Full inventory to CSV (XLSX optional) in the profile's `outputDir`            |
 | Access Control | `find_end_system`                                      | By MAC / IP / username: groups, custom fields, profile                        |
 |                | `list_end_system_groups`, `get_end_system_group`       | Groups and members                                                            |
-| Generic        | `search_schema`, `describe_type`                       | Search `schema.idl`                                                           |
-|                | `run_query`                                            | Arbitrary GraphQL `query`; mutations rejected by parser                       |
 | Workflow       | `list_workflows`, `describe_workflow`, `get_execution` | Read workflow definitions and results                                         |
 
 ### Write (registered only if a profile has `enableWrites`)
@@ -183,15 +243,16 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 
 ## 8. Roadmap
 
-1. Scaffold: npm + TypeScript (strict, ESM), `src/` layout, `tsx` for dev, `vitest` for tests, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log — **done**, plus read-only `check_connection` tool; profiles with secrets in the OS credential store — **done**
-2. Network read tools + `inventory_summary` + export
-3. Access Control read tools
-4. Generic schema tools + `run_query`
-5. Prompts
-6. Mock GraphQL server (from `schema.idl` dump) for CI + eval set of natural-language prompts → expected tool calls
-7. Write mode (plan/apply) for initial mutations
-8. Workflow tools, then companion workflows (CLI show, archived config)
-9. MCPB packaging (per-platform keyring binaries; how Desktop-only users without Node add profiles), README, CONTRIBUTING, release
+1. Scaffold: npm + TypeScript (strict, ESM), `vitest`, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log, `check_connection` — **done**
+2. Profiles with secrets in the OS credential store, `profile` commands, `list_profiles` — **done**
+3. Generic tools: `search_api`, `describe_type`, `run_query` — **next**
+4. Network tools with our own logic: `inventory_summary`, `list_devices`, `export_inventory`
+5. Access Control read tools, if still needed
+6. Prompts
+7. Mock GraphQL server (from a small hand-written schema, not Extreme's file) for CI + eval set of natural-language prompts → expected tool calls
+8. Write mode (plan/apply) for initial mutations
+9. Workflow tools, then companion workflows (CLI show, archived config)
+10. MCPB packaging (per-platform keyring binaries; how Desktop-only users without Node add profiles), README, CONTRIBUTING, release
 
 ## 9. Open questions (to verify in the lab)
 
@@ -205,7 +266,7 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 - ~~Device lookup by IP only, or also sysName/nickName?~~ NBI has only `device(ip)`; name lookup = client-side filter over `devices`.
 - ~~OAuth token response shape~~ verified (see §4 "Verified in the lab").
 - Which XIQ-SE capabilities each NBI area needs (which role sees workflows, end systems, policy) — document a minimal read-only role for consultants.
-- **Alarms / events:** the NBI (26.02) has **no** alarm or event-log query. Options for the "verify reported alarms" use case:
+- **Alarms / events:** the NBI (26.02 and 26.11) has **no** alarm or event-log query. Options for the "verify reported alarms" use case:
   (a) device state from `devices` (`status`, `up/down`, `sysUpTime` → recent reboot) plus `siteTree` health metrics — available now;
   (b) a companion workflow that reads alarms (feasibility: can a workflow script query the alarm list?);
   (c) another XIQ-SE API, if one exposes alarms — to investigate.

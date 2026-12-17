@@ -1,0 +1,199 @@
+[
+  {
+    "en": "list all switches and their firmware versions",
+    "pl": "pokaż wszystkie przełączniki i wersje firmware",
+    "expected": ["network.devices"]
+  },
+  {
+    "en": "which devices are offline right now",
+    "pl": "które urządzenia są teraz niedostępne",
+    "expected": ["network.devices"]
+  },
+  {
+    "en": "find a device by its serial number",
+    "pl": "znajdź urządzenie po numerze seryjnym",
+    "expected": ["network.deviceBySerialNumber"]
+  },
+  {
+    "en": "details of the switch at a given IP address",
+    "pl": "szczegóły przełącznika o podanym adresie IP",
+    "expected": ["network.device", "accessControl.switch"]
+  },
+  {
+    "en": "VLANs configured on a device",
+    "pl": "jakie VLAN-y są na urządzeniu",
+    "expected": ["network.deviceVlans"]
+  },
+  {
+    "en": "devices in a specific building or site",
+    "pl": "urządzenia w konkretnym budynku lub lokalizacji",
+    "expected": ["network.devicesBySiteLocation"]
+  },
+  {
+    "en": "site hierarchy with health metrics",
+    "pl": "drzewo lokalizacji ze stanem zdrowia",
+    "expected": ["network.siteTree", "network.sites"]
+  },
+  {
+    "en": "newly found devices not yet added to management",
+    "pl": "nowo wykryte urządzenia jeszcze niedodane do zarządzania",
+    "expected": ["network.discoveredDevices"]
+  },
+  {
+    "en": "where is the client with this MAC address connected",
+    "pl": "gdzie jest podłączony klient o tym adresie MAC",
+    "expected": [
+      "accessControl.endSystemByMac",
+      "accessControl.endSystemsByMac",
+      "accessControl.endSystemAndHrByMac",
+      "accessControl.extendedEndSystemByMac",
+      "accessControl.extendedEndSystemArrByMac"
+    ]
+  },
+  {
+    "en": "which host is using this IP address",
+    "pl": "jaki host używa tego adresu IP",
+    "expected": ["accessControl.endSystemByIp"]
+  },
+  {
+    "en": "who is connected to the network",
+    "pl": "kto jest podłączony do sieci",
+    "expected": ["accessControl.endSystems", "accessControl.allEndSystemsAsProperties"]
+  },
+  {
+    "en": "which groups does a MAC address belong to",
+    "pl": "do jakich grup należy adres MAC",
+    "expected": ["accessControl.endSystemInGroups", "accessControl.registrationGroupNamesByMac"]
+  },
+  {
+    "en": "members of an end-system group",
+    "pl": "członkowie grupy stacji końcowych",
+    "expected": ["accessControl.endSystemGroupEntries", "accessControl.group"]
+  },
+  {
+    "en": "list NAC engines and their status",
+    "pl": "lista silników NAC i ich stan",
+    "expected": [
+      "accessControl.engines",
+      "accessControl.applianceDataForNacEngines",
+      "accessControl.nacEngineStatistics"
+    ]
+  },
+  {
+    "en": "CPU and memory load of access control appliances",
+    "pl": "obciążenie procesora i pamięci serwerów kontroli dostępu",
+    "expected": ["accessControl.nacEngineStatistics"]
+  },
+  {
+    "en": "authentication rules in the NAC configuration",
+    "pl": "reguły w konfiguracji NAC",
+    "expected": ["accessControl.nacRules", "accessControl.configuration"]
+  },
+  {
+    "en": "RADIUS servers configured",
+    "pl": "skonfigurowane serwery RADIUS",
+    "expected": ["accessControl.radiusServers"]
+  },
+  {
+    "en": "devices registered by a guest user",
+    "pl": "urządzenia zarejestrowane przez gościa",
+    "expected": ["accessControl.registeredDevicesByUsername"]
+  },
+  {
+    "en": "is this MAC locked to a port",
+    "pl": "czy ten MAC jest przypisany do portu",
+    "expected": [
+      "accessControl.macLock",
+      "accessControl.macLocksWithMacs",
+      "accessControl.allMacLocks"
+    ]
+  },
+  {
+    "en": "preview what would change before pushing config to NAC engines",
+    "pl": "podgląd zmian przed wysłaniem konfiguracji do silników NAC",
+    "expected": [
+      "accessControl.enforcePreviewByEngineIp",
+      "accessControl.enforcePreviewForAllEngines"
+    ]
+  },
+  {
+    "en": "Active Directory integration settings",
+    "pl": "ustawienia integracji z Active Directory",
+    "expected": ["accessControl.ldapConfigs", "accessControl.ldapConfiguration"]
+  },
+  {
+    "en": "list configuration backups",
+    "pl": "lista kopii zapasowych konfiguracji",
+    "expected": ["inventory.archives"]
+  },
+  {
+    "en": "back up the configuration of a switch",
+    "pl": "zrób kopię zapasową konfiguracji przełącznika",
+    "expected": ["inventory.createArchive"]
+  },
+  {
+    "en": "recently finished automation jobs",
+    "pl": "ostatnio zakończone zadania automatyzacji",
+    "expected": ["workflows.completedExecutions"]
+  },
+  {
+    "en": "what scripts are running now",
+    "pl": "jakie skrypty są teraz uruchomione",
+    "expected": ["workflows.activeExecutions"]
+  },
+  {
+    "en": "run an automation on a device",
+    "pl": "uruchom automatyzację na urządzeniu",
+    "expected": ["workflows.startWorkflow"]
+  },
+  {
+    "en": "version and uptime of the management server",
+    "pl": "wersja i czas działania serwera zarządzania",
+    "expected": ["administration.serverInfo"]
+  },
+  {
+    "en": "who is logged in to Site Engine",
+    "pl": "kto jest zalogowany do Site Engine",
+    "expected": ["administration.userConnections"]
+  },
+  {
+    "en": "SNMP credentials profiles",
+    "pl": "profile poświadczeń SNMP",
+    "expected": [
+      "administration.profiles",
+      "administration.createSnmpProfiles",
+      "administration.modifySnmpProfiles",
+      "administration.deleteSnmpProfiles"
+    ]
+  },
+  {
+    "en": "roles defined in a policy domain",
+    "pl": "role zdefiniowane w domenie polityk",
+    "expected": ["policy.roles"]
+  },
+  {
+    "en": "which policy domain is the switch in",
+    "pl": "w jakiej domenie polityk jest przełącznik",
+    "expected": ["policy.domainNameByIp"]
+  },
+  {
+    "en": "block a device from the network",
+    "pl": "zablokuj urządzenie w sieci",
+    "expected": ["accessControl.addMACToBlacklist"]
+  },
+  {
+    "en": "kick a client so it has to log in again",
+    "pl": "rozłącz klienta, żeby zalogował się ponownie",
+    "expected": ["accessControl.reauthenticate"]
+  },
+  {
+    "en": "whitelist a printer by adding its MAC to a group",
+    "pl": "dodaj MAC drukarki do grupy",
+    "expected": ["accessControl.addMACToEndSystemGroup", "accessControl.addMACsToEndSystemGroup"]
+  },
+  {
+    "en": "refresh data from a device",
+    "pl": "odśwież dane z urządzenia",
+    "expected": ["network.rediscoverDevices", "network.readDevices"]
+  }
+]
