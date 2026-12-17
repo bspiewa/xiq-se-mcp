@@ -127,26 +127,43 @@ export class NbiClient {
   async fetchSchema(): Promise<string> {
     const { baseUrl, label, auth, http, audit } = this.options;
     const startedAt = Date.now();
-    const response = await httpRequest(
-      `${baseUrl}/nbi/graphql/schema.idl`,
-      { method: "GET", headers: { Authorization: await auth.authorizationHeader() } },
-      http,
-    );
-    const text = await response.text();
-    await audit.record({
-      ts: new Date(startedAt).toISOString(),
-      instance: label,
-      kind: "schema",
-      status: response.ok ? "ok" : "http_error",
-      httpStatus: response.status,
-      durationMs: Date.now() - startedAt,
-      ...(response.ok ? {} : { error: snippet(text) }),
-    });
+    const get = async () =>
+      httpRequest(
+        `${baseUrl}/nbi/graphql/schema.idl`,
+        { method: "GET", headers: { Authorization: await auth.authorizationHeader() } },
+        http,
+      );
+    const record = (status: AuditStatus, extra: { httpStatus?: number; error?: string } = {}) =>
+      audit.record({
+        ts: new Date(startedAt).toISOString(),
+        instance: label,
+        kind: "schema",
+        status,
+        durationMs: Date.now() - startedAt,
+        ...extra,
+      });
+
+    let response;
+    let text;
+    try {
+      response = await get();
+      if (response.status === 401) {
+        auth.invalidate();
+        response = await get();
+      }
+      text = await response.text();
+    } catch (err) {
+      const error = err instanceof NbiError ? err : new NbiError("protocol", String(err));
+      await record(auditStatus(error), { error: error.message });
+      throw error;
+    }
     if (!response.ok) {
+      await record("http_error", { httpStatus: response.status, error: snippet(text) });
       throw new NbiError("http", `Schema download failed: HTTP ${response.status}`, {
         httpStatus: response.status,
       });
     }
+    await record("ok", { httpStatus: response.status });
     return text;
   }
 

@@ -1,8 +1,8 @@
 # xiq-se-mcp — Design Brief
 
-> Status (2026-12-17): roadmap steps 1 and 2 done (NBI client, audit, `check_connection`, profiles, `list_profiles`).
-> Next step: the generic tools `search_api`, `describe_type`, `run_query` (step 3). Login through a profile and `check_connection`
-> verified in the lab (26.11.10.77, Basic auth).
+> Status (2026-12-17): roadmap steps 1–3 done (NBI client, audit, profiles, `check_connection`, `list_profiles`,
+> `search_api`, `describe_type`, `run_query`), tried against the lab (26.11.10.77, Basic auth).
+> Next step: network tools with our own logic (step 4).
 
 ## 1. Goal
 
@@ -109,6 +109,16 @@ Schema docs: https://documentation.extremenetworks.com/XIQ-SE_API/25.5.10/GraphQ
   `[]` for an OAuth client with role `NetSightUser`. An empty list therefore does not prove that nothing exists — tools must
   say "empty (may be limited by the account's permissions)" and `check_connection` shows the roles.
 
+### Verified in the lab (26.11.10.77, 2026-12-17, with devices)
+
+- A query that declares a variable without giving it a value fails with `Internal Server Error(s) while executing
+query`, although omitting the argument works. `run_query` removes unset variables (`src/schema/variables.ts`).
+  A few arguments nullable in the schema are required in fact (`macAddress` of `endSystemInfoByMac`,
+  `macAddresses` of `endSystemsByMac`).
+- `network.devices` returns `status: 1` for devices that are up.
+- The SDL is not strictly valid: a few types have empty bodies and custom scalars (`Long`, `Json`, …) are not declared.
+  `src/schema/load.ts` handles both.
+
 ### From `schema.idl` of 26.11.10.77 (read 2026-12-16)
 
 - 268 operations two levels deep (`<area>.<field>`): 141 queries, 127 mutations.
@@ -167,6 +177,19 @@ combined with BM25. Speed is not a concern; the cost is package size and native 
 the portable alternative). A model must ship inside the package: downloading it at runtime would break "talks only to
 XIQ-SE" and fail on isolated networks. The maintainer leans towards semantic search, but has not yet approved downloading
 the models for the comparison. The tool interface is the same either way, so this does not block the work.
+
+### Implementation of the generic tools (2026-12-17)
+
+- Allowlist: explicit list in `src/schema/allowlist.ts`; queries new in other versions are refused until reviewed.
+  From `policy` only `domainNameByIp`, `domainNames`, `wellKnownAppGroups`, `wellKnowns`; the other policy reads cache
+  the domain on the server. `accessControl.canConnectStart` is left out (effect unknown).
+- Secrets (`src/schema/secrets.ts`): secret schema fields are refused before sending; results are filtered again
+  (keys, `key=value` and XML strings, name/value pairs). Free text such as CLI output can still hide a secret.
+- Results over 40 000 characters: the longest lists are cut and the cut is reported. No export yet.
+- Search engine behind `SearchEngine` (`src/search/engine.ts`), passed to `SchemaStore` as a factory. Current:
+  BM25 + synonyms, 34/35 on `docs/search-eval.json` (English; queries and mutations, top 5 each). Synonyms and own
+  descriptions were written with those questions in view, so this is optimistic.
+- Schema is downloaded on a profile's first use and kept in memory; restart the server after an XIQ-SE upgrade.
 
 ### Curated tools
 
@@ -252,7 +275,7 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 
 1. Scaffold: npm + TypeScript (strict, ESM), `vitest`, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log, `check_connection` — **done**
 2. Profiles with secrets in the OS credential store, `profile` commands, `list_profiles` — **done**
-3. Generic tools: `search_api`, `describe_type`, `run_query` — **next**
+3. Generic tools: `search_api`, `describe_type`, `run_query` — **done**
 4. Network tools with our own logic: `inventory_summary`, `list_devices`, `export_inventory`
 5. Access Control read tools, if still needed
 6. Prompts
@@ -263,7 +286,8 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 
 ## 9. Open questions (to verify in the lab)
 
-- Meaning of the `Device.status` integer values (needs devices in the lab)
+- Meaning of the `Device.status` integer values (1 = up seen; others unknown)
+- Can policy reads with `fromDatabase: true` be allowlisted (do they leave the domain cache untouched)?
 - `createArchive`: runs an existing archive by `id` or creates a new one for `ipAddress`? (both fields exist; test with a device)
 - Workflow result format in `activityResults.output` for CLI output
 - Can workflow scripts read Inventory Manager archive files?

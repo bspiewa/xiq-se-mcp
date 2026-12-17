@@ -1,5 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Instances } from "./instances.js";
+import { SchemaStore } from "./schema/store.js";
+import { registerApiTools } from "./tools/api.js";
 import { registerConnectionTools } from "./tools/connection.js";
 import { VERSION } from "./version.js";
 
@@ -17,6 +19,7 @@ export function createServer(instances: Instances): McpServer {
     { instructions: INSTRUCTIONS },
   );
   registerConnectionTools(server, instances);
+  registerApiTools(server, instances, new SchemaStore());
   // Write tools will be registered only if some profile enables writes (none exist yet).
   // They must also check `config.enableWrites` of the profile named in the call.
   return server;

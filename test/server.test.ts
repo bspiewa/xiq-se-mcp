@@ -69,7 +69,13 @@ describe("MCP server", () => {
   it("lists read-only tools and offers the profile names", async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["list_profiles", "check_connection"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "list_profiles",
+      "check_connection",
+      "search_api",
+      "describe_type",
+      "run_query",
+    ]);
     expect(tools.every((t) => t.annotations?.readOnlyHint)).toBe(true);
     expect(tools[1]?.inputSchema).toMatchObject({
       properties: { profile: { enum: ["alpha", "beta"] } },

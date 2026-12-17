@@ -6,8 +6,8 @@ Project: **xiq-se-mcp** — unofficial open-source MCP server for ExtremeCloud I
 
 ## Current state
 
-- Done: NBI client, audit log, profiles (`src/profiles.ts`, `src/secrets.ts`, `src/cli.ts`, `src/instances.ts`), tools `list_profiles` and `check_connection`.
-- Next: `search_api`, `describe_type`, `run_query` — see `docs/DESIGN.md` §5 and the roadmap in §8.
+- Done: NBI client, audit log, profiles (`src/profiles.ts`, `src/secrets.ts`, `src/cli.ts`, `src/instances.ts`), tools `list_profiles`, `check_connection`, `search_api`, `describe_type`, `run_query`.
+- Next: network tools (roadmap step 4) — see `docs/DESIGN.md` §5 and §8.
 - Work directly on `main` for now (maintainer's decision, 2026-12-17). Commit or push only when asked.
 
 ## Commands
