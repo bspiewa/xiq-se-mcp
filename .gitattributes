@@ -1,0 +1,2 @@
+# Keep LF in every checkout: Prettier rejects the CRLF that Git on Windows would otherwise write
+* text=auto eol=lf
