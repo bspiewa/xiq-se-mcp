@@ -1,0 +1,580 @@
+[
+  {
+    "en": "how many managed devices are there in total",
+    "pl": "ile jest wszystkich zarządzanych urządzeń",
+    "kind": "query",
+    "expected": ["network.devices"],
+    "type": "vague"
+  },
+  {
+    "en": "show the model and software version of every switch",
+    "pl": "pokaż model i wersję oprogramowania każdego przełącznika",
+    "kind": "query",
+    "expected": ["network.devices"],
+    "type": "natural"
+  },
+  {
+    "en": "is 10.1.1.5 reachable",
+    "pl": "czy 10.1.1.5 odpowiada",
+    "kind": "query",
+    "expected": ["network.device"],
+    "type": "identifier"
+  },
+  {
+    "en": "look up serial number 1234G-5678",
+    "pl": "znajdź urządzenie o numerze seryjnym 1234G-5678",
+    "kind": "query",
+    "expected": ["network.deviceBySerialNumber"],
+    "type": "identifier"
+  },
+  {
+    "en": "which VLANs does switch 10.0.0.2 carry",
+    "pl": "jakie VLAN-y niesie przełącznik 10.0.0.2",
+    "kind": "query",
+    "expected": ["network.deviceVlans"],
+    "type": "natural"
+  },
+  {
+    "en": "all devices under site /World/Poland/Warsaw",
+    "pl": "wszystkie urządzenia w site /World/Poland/Warsaw",
+    "kind": "query",
+    "expected": ["network.devicesBySiteLocation"],
+    "type": "natural"
+  },
+  {
+    "en": "site tree: locations and device groups (core, access, ToR)",
+    "pl": "drzewo site'ów: lokalizacje i grupy urządzeń (core, access, ToR)",
+    "kind": "query",
+    "expected": ["network.siteTree", "network.sites"],
+    "type": "natural"
+  },
+  {
+    "en": "details of site /World/Poland/Poznan",
+    "pl": "szczegóły site /World/Poland/Poznan",
+    "kind": "query",
+    "expected": ["network.siteByLocation"],
+    "type": "natural"
+  },
+  {
+    "en": "devices found by discovery but not yet onboarded",
+    "pl": "urządzenia znalezione przez discovery, ale niedodane",
+    "kind": "query",
+    "expected": ["network.discoveredDevices"],
+    "type": "natural"
+  },
+  {
+    "en": "what network topologies exist",
+    "pl": "jakie topologie sieci istnieją",
+    "kind": "query",
+    "expected": ["network.allTopologies", "network.topology"],
+    "type": "natural"
+  },
+  {
+    "en": "fabric service definitions",
+    "pl": "definicje usług fabric",
+    "kind": "query",
+    "expected": ["network.allServiceDefinitions", "network.serviceDefinition"],
+    "type": "jargon"
+  },
+  {
+    "en": "list sites",
+    "pl": "lista site'ów",
+    "kind": "query",
+    "expected": ["network.sites", "network.siteTree"],
+    "type": "short"
+  },
+  {
+    "en": "what's broken",
+    "pl": "co jest zepsute",
+    "kind": "query",
+    "expected": ["network.devices"],
+    "type": "vague"
+  },
+  {
+    "en": "PoE status of a switch",
+    "pl": "status PoE przełącznika",
+    "kind": "query",
+    "expected": ["network.device"],
+    "type": "jargon-gap"
+  },
+  {
+    "en": "LLDP neighbors of a device",
+    "pl": "sąsiedzi LLDP urządzenia",
+    "kind": "query",
+    "expected": ["network.device", "network.topology"],
+    "type": "jargon-gap"
+  },
+  {
+    "en": "which endpoint has MAC aa:bb:cc:dd:ee:ff",
+    "pl": "który endpoint ma MAC aa:bb:cc:dd:ee:ff",
+    "kind": "query",
+    "expected": [
+      "accessControl.endSystemByMac",
+      "accessControl.extendedEndSystemByMac",
+      "accessControl.endSystemsByMac"
+    ],
+    "type": "identifier"
+  },
+  {
+    "en": "find the end system with IP 10.5.5.20",
+    "pl": "znajdź end-system z IP 10.5.5.20",
+    "kind": "query",
+    "expected": ["accessControl.endSystemByIp"],
+    "type": "identifier"
+  },
+  {
+    "en": "list every end system known to NAC",
+    "pl": "wszystkie end-systemy znane NAC",
+    "kind": "query",
+    "expected": ["accessControl.endSystems"],
+    "type": "natural"
+  },
+  {
+    "en": "all MAC addresses in the NAC database",
+    "pl": "wszystkie adresy MAC w bazie NAC",
+    "kind": "query",
+    "expected": ["accessControl.allEndSystemMacs"],
+    "type": "natural"
+  },
+  {
+    "en": "what are the end system group names",
+    "pl": "jakie są nazwy grup end-systemów",
+    "kind": "query",
+    "expected": [
+      "accessControl.groupNamesByType",
+      "accessControl.endSystemGroups",
+      "accessControl.allGroupNames"
+    ],
+    "type": "natural"
+  },
+  {
+    "en": "list all NAC engines (control appliances)",
+    "pl": "lista wszystkich serwerów NAC (engine)",
+    "kind": "query",
+    "expected": ["accessControl.engines"],
+    "type": "natural"
+  },
+  {
+    "en": "engine groups in access control",
+    "pl": "grupy engine w Control",
+    "kind": "query",
+    "expected": ["accessControl.engineGroup", "accessControl.allEngineGroups"],
+    "type": "natural"
+  },
+  {
+    "en": "statistics of the NAC engines",
+    "pl": "statystyki serwerów NAC (engine)",
+    "kind": "query",
+    "expected": ["accessControl.nacEngineStatistics"],
+    "type": "natural"
+  },
+  {
+    "en": "which switches does this NAC engine serve",
+    "pl": "które przełączniki obsługuje ten serwer NAC",
+    "kind": "query",
+    "expected": ["accessControl.switchesForEngine"],
+    "type": "natural"
+  },
+  {
+    "en": "show NAC rules",
+    "pl": "pokaż reguły NAC",
+    "kind": "query",
+    "expected": ["accessControl.nacRules"],
+    "type": "short"
+  },
+  {
+    "en": "NAC profiles",
+    "pl": "profile NAC",
+    "kind": "query",
+    "expected": ["accessControl.allNacProfiles"],
+    "type": "short"
+  },
+  {
+    "en": "captive portal configurations",
+    "pl": "konfiguracje portalu captive",
+    "kind": "query",
+    "expected": ["accessControl.allNacPortals"],
+    "type": "jargon-gap"
+  },
+  {
+    "en": "which NAC zones exist",
+    "pl": "jakie strefy NAC istnieją",
+    "kind": "query",
+    "expected": ["accessControl.allNacZones"],
+    "type": "natural"
+  },
+  {
+    "en": "LDAP directory configuration",
+    "pl": "konfiguracja katalogu LDAP",
+    "kind": "query",
+    "expected": ["accessControl.ldapConfigs", "accessControl.ldapConfiguration"],
+    "type": "natural"
+  },
+  {
+    "en": "local users defined on NAC",
+    "pl": "użytkownicy lokalni zdefiniowani w NAC",
+    "kind": "query",
+    "expected": ["accessControl.allLocalUsers"],
+    "type": "natural"
+  },
+  {
+    "en": "MAC locks list",
+    "pl": "lista blokad MAC",
+    "kind": "query",
+    "expected": ["accessControl.allMacLocks"],
+    "type": "natural"
+  },
+  {
+    "en": "what devices does user jsmith have registered",
+    "pl": "jakie urządzenia zarejestrował użytkownik jsmith",
+    "kind": "query",
+    "expected": ["accessControl.registeredDevicesByUsername"],
+    "type": "identifier"
+  },
+  {
+    "en": "who owns the device with this MAC",
+    "pl": "kto jest właścicielem urządzenia o tym MAC",
+    "kind": "query",
+    "expected": ["accessControl.registeredUsersByMacAddress"],
+    "type": "natural"
+  },
+  {
+    "en": "policy mappings between roles and VLANs",
+    "pl": "mapowania polityk między rolami a VLAN-ami",
+    "kind": "query",
+    "expected": ["accessControl.allPolicyMappingEntries"],
+    "type": "natural"
+  },
+  {
+    "en": "types of devices NAC can recognize",
+    "pl": "typy urządzeń rozpoznawane przez NAC",
+    "kind": "query",
+    "expected": ["accessControl.allDeviceTypes"],
+    "type": "natural"
+  },
+  {
+    "en": "what would an enforce change on the engines",
+    "pl": "co zmieniłby enforce na serwerach NAC",
+    "kind": "query",
+    "expected": [
+      "accessControl.enforcePreviewForAllEngines",
+      "accessControl.enforcePreviewByEngineIp"
+    ],
+    "type": "natural"
+  },
+  {
+    "en": "NAC version",
+    "pl": "wersja NAC",
+    "kind": "query",
+    "expected": ["accessControl.version"],
+    "type": "short"
+  },
+  {
+    "en": "list policy roles",
+    "pl": "lista ról polityki",
+    "kind": "query",
+    "expected": ["policy.roles"],
+    "type": "short"
+  },
+  {
+    "en": "show rules of a policy domain",
+    "pl": "pokaż reguły domeny polityki",
+    "kind": "query",
+    "expected": ["policy.rules", "policy.rule"],
+    "type": "natural"
+  },
+  {
+    "en": "class of service definitions",
+    "pl": "definicje class of service",
+    "kind": "query",
+    "expected": ["policy.cosList", "policy.cos"],
+    "type": "jargon"
+  },
+  {
+    "en": "which VLANs are in the policy domain",
+    "pl": "jakie VLAN-y są w domenie polityki",
+    "kind": "query",
+    "expected": ["policy.vlans", "policy.vlan"],
+    "type": "natural"
+  },
+  {
+    "en": "policy services such as HTTP",
+    "pl": "usługi polityki, np. HTTP",
+    "kind": "query",
+    "expected": ["policy.services", "policy.service"],
+    "type": "natural"
+  },
+  {
+    "en": "list policy domains",
+    "pl": "lista domen polityki",
+    "kind": "query",
+    "expected": ["policy.domainNames"],
+    "type": "natural"
+  },
+  {
+    "en": "which domain contains device 10.0.0.9",
+    "pl": "w której domenie jest urządzenie 10.0.0.9",
+    "kind": "query",
+    "expected": ["policy.domainNameByIp"],
+    "type": "identifier"
+  },
+  {
+    "en": "is the policy domain verified",
+    "pl": "czy domena polityki jest zweryfikowana",
+    "kind": "query",
+    "expected": ["policy.verifyDomain", "policy.enforceVerifyDomainResult"],
+    "type": "vague"
+  },
+  {
+    "en": "list device profiles",
+    "pl": "lista profili urządzeń",
+    "kind": "query",
+    "expected": ["administration.profiles", "administration.deviceProfile"],
+    "type": "short"
+  },
+  {
+    "en": "SNMP credentials used for discovery",
+    "pl": "poświadczenia SNMP używane przy discovery",
+    "kind": "query",
+    "expected": [
+      "administration.credential",
+      "administration.defaultV1Credential",
+      "administration.defaultV3Credential"
+    ],
+    "type": "natural"
+  },
+  {
+    "en": "which users are defined in Site Engine",
+    "pl": "jacy użytkownicy są zdefiniowani w Site Engine",
+    "kind": "query",
+    "expected": ["administration.users"],
+    "type": "natural"
+  },
+  {
+    "en": "administrator groups and their roles",
+    "pl": "grupy administratorów i ich role",
+    "kind": "query",
+    "expected": ["administration.userGroups", "administration.adminUserGroup"],
+    "type": "natural"
+  },
+  {
+    "en": "server version and license info",
+    "pl": "wersja serwera i informacje o licencji",
+    "kind": "query",
+    "expected": ["administration.serverInfo"],
+    "type": "natural"
+  },
+  {
+    "en": "active sessions of users",
+    "pl": "aktywne sesje użytkowników",
+    "kind": "query",
+    "expected": ["administration.userConnections"],
+    "type": "natural"
+  },
+  {
+    "en": "saved config backups for devices",
+    "pl": "zapisane kopie konfiguracji urządzeń",
+    "kind": "query",
+    "expected": ["inventory.archives"],
+    "type": "natural"
+  },
+  {
+    "en": "what workflows can I run",
+    "pl": "jakie workflowy mogę uruchomić",
+    "kind": "query",
+    "expected": ["workflows.allWorkflows"],
+    "type": "natural",
+    "note": "workflowy wymagają ID; allWorkflows to krok 1 (lookup nazwa->id)"
+  },
+  {
+    "en": "workflows currently executing",
+    "pl": "workflowy aktualnie wykonywane",
+    "kind": "query",
+    "expected": ["workflows.activeExecutions"],
+    "type": "natural"
+  },
+  {
+    "en": "result of the last finished workflow run",
+    "pl": "wynik ostatniego zakończonego workflowa",
+    "kind": "query",
+    "expected": ["workflows.completedExecutions", "workflows.execution"],
+    "type": "natural"
+  },
+  {
+    "en": "delete a device from management",
+    "pl": "usuń urządzenie z zarządzania",
+    "kind": "mutation",
+    "expected": ["network.deleteDevices"],
+    "type": "natural"
+  },
+  {
+    "en": "reboot a switch",
+    "pl": "zrestartuj przełącznik",
+    "kind": "mutation",
+    "expected": ["network.reloadDevices"],
+    "type": "jargon-gap"
+  },
+  {
+    "en": "rediscover the device to refresh its data",
+    "pl": "ponów discovery urządzenia, by odświeżyć dane",
+    "kind": "mutation",
+    "expected": ["network.rediscoverDevices"],
+    "type": "natural"
+  },
+  {
+    "en": "create a new site",
+    "pl": "utwórz nowy site (lokalizację lub grupę urządzeń)",
+    "kind": "mutation",
+    "expected": ["network.createSite"],
+    "type": "natural"
+  },
+  {
+    "en": "put this MAC on the blacklist",
+    "pl": "dodaj ten MAC do czarnej listy",
+    "kind": "mutation",
+    "expected": ["accessControl.addMACToBlacklist"],
+    "type": "natural"
+  },
+  {
+    "en": "push the NAC configuration to the engines",
+    "pl": "wypchnij konfigurację NAC na serwery NAC",
+    "kind": "mutation",
+    "expected": ["accessControl.enforceAccessControlEngines"],
+    "type": "natural"
+  },
+  {
+    "en": "create an SNMP profile",
+    "pl": "utwórz profil SNMP",
+    "kind": "mutation",
+    "expected": ["administration.createSnmpProfiles"],
+    "type": "natural"
+  },
+  {
+    "en": "take a config backup now",
+    "pl": "wykonaj kopię konfiguracji teraz",
+    "kind": "mutation",
+    "expected": ["inventory.createArchive"],
+    "type": "natural"
+  },
+  {
+    "en": "run the workflow \"Gather Show Support\"",
+    "pl": "uruchom workflow \"Gather Show Support\"",
+    "kind": "mutation",
+    "expected": ["workflows.startWorkflow"],
+    "type": "natural",
+    "needs_lookup": "workflows.allWorkflows",
+    "note": "startWorkflow(id) wymaga ID: model musi najpierw wywołać allWorkflows"
+  },
+  {
+    "en": "add an unmanaged discovered device to management",
+    "pl": "dodaj wykryte urządzenie do zarządzania",
+    "kind": "mutation",
+    "expected": ["network.addDiscoveredDevice"],
+    "type": "natural"
+  },
+  {
+    "en": "get the VLANs defined at site /World/Poland/Poznan",
+    "pl": "pokaż VLAN-y zdefiniowane w site /World/Poland/Poznan",
+    "kind": "query",
+    "expected": ["network.siteByLocation"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "read custom variables of a site",
+    "pl": "odczytaj zmienne własne site'a",
+    "kind": "query",
+    "expected": ["network.siteByLocation"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "custom variables that apply to device 192.168.0.11",
+    "pl": "zmienne własne obowiązujące na urządzeniu 192.168.0.11",
+    "kind": "query",
+    "expected": ["network.device"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "set a custom variable on a site",
+    "pl": "ustaw zmienną własną na site",
+    "kind": "mutation",
+    "expected": ["network.modifySite"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "write a note into the device annotation field",
+    "pl": "zapisz notatkę w polu adnotacji urządzenia",
+    "kind": "mutation",
+    "expected": ["network.configureDevice"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "change the admin profile of a device",
+    "pl": "zmień admin profile urządzenia",
+    "kind": "mutation",
+    "expected": ["network.configureDevice"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "change polling type or poll group of a switch",
+    "pl": "zmień typ lub grupę pollingu przełącznika",
+    "kind": "mutation",
+    "expected": ["network.configureDevice"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "which switch is connected to port 1/7 of this device",
+    "pl": "jaki przełącznik jest podłączony do portu 1/7 tego urządzenia",
+    "kind": "query",
+    "expected": ["network.device"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "delete a site",
+    "pl": "usuń site",
+    "kind": "mutation",
+    "expected": ["network.deleteSite"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "add a MAC address to an end-system group",
+    "pl": "dodaj adres MAC do grupy end-systemów",
+    "kind": "mutation",
+    "expected": ["accessControl.addMACToEndSystemGroup"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "force a client to re-authenticate",
+    "pl": "wymuś ponowne uwierzytelnienie klienta",
+    "kind": "mutation",
+    "expected": ["accessControl.reauthenticate"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "create a VLAN, group and policy rule in one step",
+    "pl": "utwórz VLAN, grupę i regułę polityki jednym krokiem",
+    "kind": "mutation",
+    "expected": ["accessControl.createDCMVirtualAndPhysicalNetwork"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "details of a workflow by id",
+    "pl": "szczegóły workflow o danym id",
+    "kind": "query",
+    "expected": ["workflows.workflow"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "is the workflow run still going",
+    "pl": "czy uruchomione workflow jeszcze trwa",
+    "kind": "query",
+    "expected": ["workflows.activeExecutions", "workflows.execution"],
+    "type": "pdf-grounded"
+  },
+  {
+    "en": "variables and output of a finished workflow execution",
+    "pl": "zmienne i wyjście zakończonego wykonania workflow",
+    "kind": "query",
+    "expected": ["workflows.completedExecutions", "workflows.execution"],
+    "type": "pdf-grounded"
+  }
+]

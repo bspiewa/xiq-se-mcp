@@ -63,11 +63,14 @@ export function registerApiTools(
     {
       title: "Search the XIQ-SE API",
       description:
-        "Find NBI operations for a task. Search in English. Returns ranked queries (and, separately, " +
-        "mutations) with a query template for run_query. Edit the template's fields as needed.",
+        "Find NBI operations for a task. Always write the query in English: if the user wrote in " +
+        "another language, translate it first (the index is English only). Returns ranked queries " +
+        "(and, separately, mutations) with a query template for run_query. Edit the template's " +
+        "fields as needed. Workflows are started by id or path: look it up first with " +
+        "workflows.allWorkflows, before workflows.startWorkflow.",
       inputSchema: {
         profile: profileParam(instances),
-        query: z.string().min(1).describe("What you want to know or do, in English"),
+        query: z.string().min(1).describe("What you want to know or do, in English only"),
       },
       outputSchema: { queries: z.array(hit), mutations: z.array(hit) },
       annotations,
@@ -85,7 +88,9 @@ export function registerApiTools(
         const text = [
           `[${profile}] Queries:`,
           ...queries.map((h) => hitText(h, h.runnable ? "" : " (NOT runnable: not read-only)")),
-          "Mutations (change the system; not available, this server is read-only):",
+          instances.list().some((p) => p.enableWrites)
+            ? "Mutations (run_query refuses them; only the actions of plan_change can change anything):"
+            : "Mutations (change the system; not available, this server is read-only):",
           ...mutations.map((h) => hitText(h, "")),
         ].join("\n");
         return ok(text, { queries, mutations });

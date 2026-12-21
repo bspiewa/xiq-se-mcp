@@ -40,20 +40,29 @@ const synonyms = new Map(
 );
 
 /** Query words with weights: the user's own count fully, synonyms less. */
-function expand(query: string): Map<string, number> {
+export function expand(query: string, useSynonyms = true): Map<string, number> {
   const words = tokenize(query);
   const weights = new Map<string, number>();
-  for (const word of words) {
+  for (const word of useSynonyms ? words : []) {
     for (const extra of synonyms.get(word) ?? []) weights.set(extra, SYNONYM_WEIGHT);
   }
   for (const word of words) weights.set(word, 1);
   return weights;
 }
 
-export function createBm25Engine(documents: SearchDocument[]): SearchEngine {
+/** Switches for `scripts/search-eval.ts`; the server uses the defaults. */
+export interface Bm25Options {
+  synonyms?: boolean;
+  titleWeight?: number;
+}
+
+export function createBm25Engine(
+  documents: SearchDocument[],
+  { synonyms: useSynonyms = true, titleWeight = TITLE_WEIGHT }: Bm25Options = {},
+): SearchEngine {
   const indexed = documents.map(({ id, title, text }) => {
     const titleWords = tokenize(title);
-    const words = [...Array<string[]>(TITLE_WEIGHT).fill(titleWords).flat(), ...tokenize(text)];
+    const words = [...Array<string[]>(titleWeight).fill(titleWords).flat(), ...tokenize(text)];
     const counts = new Map<string, number>();
     for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
     return { id, counts, length: words.length };
@@ -69,7 +78,7 @@ export function createBm25Engine(documents: SearchDocument[]): SearchEngine {
 
   return {
     async search(query, limit) {
-      const weights = [...expand(query)];
+      const weights = [...expand(query, useSynonyms)];
       return indexed
         .map((doc) => {
           let score = 0;

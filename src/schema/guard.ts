@@ -46,7 +46,7 @@ export function checkQuery(schema: GraphQLSchema, source: string): void {
     throw new QueryRejected("Send exactly one operation per call.");
   }
   if (operations[0]?.operation !== "query") {
-    throw new QueryRejected("Only queries are allowed: this server is read-only.");
+    throw new QueryRejected("Only queries are allowed: run_query is read-only.");
   }
 
   const errors = validate(schema, document);

@@ -1,5 +1,5 @@
 {
-  // Base config used by the editor, `npm run typecheck` and tests (src + test, no output).
+  // Base config used by the editor, `npm run typecheck` and tests (src, test, scripts; no output).
   // `npm run build` uses tsconfig.build.json, which emits only src/ to dist/.
   "compilerOptions": {
     "target": "ES2022",
@@ -18,5 +18,5 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "scripts"]
 }

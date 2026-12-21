@@ -113,3 +113,91 @@ describe("profiles file", () => {
     });
   });
 });
+
+describe("profile modify", () => {
+  const setupModify = async () => {
+    const ctx = setup();
+    await ctx.run(...ADD, "--no-check");
+    const answers: string[] = [];
+    const audit = new MemoryAuditLog();
+    const modify = (args: string[], typed = "") =>
+      runProfileCommand(["modify", "lab", ...args], {
+        path: ctx.path,
+        secrets: ctx.secrets,
+        readSecret: async () => "new-secret",
+        print: (line) => ctx.output.push(line),
+        readLine: async (prompt) => {
+          answers.push(prompt);
+          return typed;
+        },
+        audit,
+        instanceDeps: { logger: silentLogger, http: mockHttp().http, audit: new MemoryAuditLog() },
+      });
+    return { ...ctx, modify, answers, audit };
+  };
+
+  it("switches the mode without touching the secret or checking the login", async () => {
+    const { path, secrets, modify, answers, audit } = await setupModify();
+    await modify(["--mode", "write"], "lab");
+    expect(answers[0]).toMatch(/Type the profile name/);
+    expect(readProfiles(path).get("lab")?.enableWrites).toBe(true);
+    expect(secrets.values.get("lab")).toBe("s3cret-value");
+    expect(audit.entries[0]).toMatchObject({ kind: "config", query: "mode: read-only -> write" });
+
+    await modify(["--mode", "read-only"]);
+    expect(readProfiles(path).get("lab")?.enableWrites).toBe(false);
+    expect(answers).toHaveLength(1); // going back to read-only asks nothing
+  });
+
+  it("does not enable writes without confirmation; --yes skips the question", async () => {
+    const { path, modify } = await setupModify();
+    await expect(modify(["--mode", "write"], "nope")).rejects.toThrow(/Not confirmed/);
+    expect(readProfiles(path).get("lab")?.enableWrites).toBe(false);
+    await modify(["--mode", "write", "--yes"]);
+    expect(readProfiles(path).get("lab")?.enableWrites).toBe(true);
+  });
+
+  it("changes other fields at once and keeps the rest", async () => {
+    const { path, modify } = await setupModify();
+    await modify(["--port", "9443", "--tls-verify", "--output-dir", "/tmp/out", "--no-check"]);
+    expect(readProfiles(path).get("lab")).toMatchObject({
+      host: "xiqse.test",
+      username: "root",
+      port: 9443,
+      tlsVerify: true,
+      outputDir: "/tmp/out",
+    });
+    await modify(["--clear-output-dir", "--no-tls-verify", "--no-check"]);
+    const cleared = readProfiles(path).get("lab");
+    expect(cleared).toMatchObject({ tlsVerify: false });
+    expect(cleared).not.toHaveProperty("outputDir");
+  });
+
+  it("switching to an OAuth client asks for a new secret", async () => {
+    const { path, secrets, modify } = await setupModify();
+    await modify(["--client-id", "my-client", "--no-check"]);
+    const profile = readProfiles(path).get("lab");
+    expect(profile).toMatchObject({ auth: "oauth", clientId: "my-client" });
+    expect(profile).not.toHaveProperty("username");
+    expect(secrets.values.get("lab")).toBe("new-secret");
+  });
+
+  it("rejects an empty or invalid change", async () => {
+    const { modify } = await setupModify();
+    await expect(modify([])).rejects.toThrow(/Nothing to change/);
+    await expect(modify(["--mode", "rw"])).rejects.toThrow(/--mode must be/);
+    await expect(modify(["--tls-verify", "--no-tls-verify"])).rejects.toThrow(/not both/);
+  });
+});
+
+describe("profile help", () => {
+  it.each([["--help"], ["-h"], ["help"], ["add", "--help"], ["modify", "lab", "-h"]])(
+    "prints the usage for %s and changes nothing",
+    async (...args) => {
+      const { path, output, run } = setup();
+      await run(...args);
+      expect(output.join("\n")).toMatch(/profile modify <name>/);
+      expect(readProfiles(path).size).toBe(0);
+    },
+  );
+});

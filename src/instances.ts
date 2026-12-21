@@ -17,6 +17,11 @@ export type InstanceInfo = Pick<Profile, "host" | "port" | "auth" | "enableWrite
 export interface InstanceSource extends InstanceInfo {
   /** Called on first use, so one broken profile does not affect the others. */
   loadConfig(): Promise<Config>;
+  /**
+   * Asked before every change, so that switching a profile back to read-only
+   * works without a restart. Absent: the startup value of `enableWrites` holds.
+   */
+  stillWritable?(): boolean;
 }
 
 export interface InstanceDeps {
@@ -68,6 +73,17 @@ export class Instances {
       auth,
       enableWrites,
     }));
+  }
+
+  /** Writes must be enabled at startup *and* still now. Any doubt means no. */
+  writesEnabled(name: string): boolean {
+    const source = this.sources.get(name);
+    if (!source?.enableWrites) return false;
+    try {
+      return source.stillWritable?.() ?? true;
+    } catch {
+      return false;
+    }
   }
 
   /** The context of one instance, created on first use and then reused. */

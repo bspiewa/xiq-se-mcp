@@ -1,0 +1,219 @@
+# Hand-written mini schema that imitates the shape of the XIQ-SE NBI.
+# It is NOT Extreme's schema.idl: only a few fields, with our own comments.
+#
+# It copies the quirks of the real file on purpose, so that src/schema/load.ts is
+# exercised: descriptions are `#` comments and custom scalars (Long, Json, ...) are
+# never declared. The third quirk, a type with an empty body, is added by the mock
+# server, because Prettier cannot parse it.
+
+type Query {
+  administration: Administration
+  network: Network
+  accessControl: AccessControl
+  workflows: Workflows
+}
+
+type Mutation {
+  network: NetworkMutations
+  accessControl: AccessControlMutations
+  inventory: InventoryMutations
+}
+
+type AccessControlMutations {
+  addMACToEndSystemGroup(input: GroupAddEntryInput): MutationOutput
+  removeMACFromEndSystemGroup(input: GroupRemoveEntryInput): MutationOutput
+  reauthenticate(input: ReauthenticationInput): MutationOutput
+}
+
+type InventoryMutations {
+  createArchive(input: CreateArchiveInput!): MutationOutput
+}
+
+input GroupAddEntryInput {
+  group: String!
+  value: String!
+  description: String
+  reauthenticate: Boolean
+  removeFromOtherGroups: Boolean
+}
+
+input GroupRemoveEntryInput {
+  group: String!
+  value: String!
+  reauthenticate: Boolean
+}
+
+input ReauthenticationInput {
+  macAddress: String!
+}
+
+input RediscoverDeviceInput {
+  devices: [DeviceIdConfigInput]
+}
+
+input DeviceIdConfigInput {
+  ipAddress: String
+}
+
+input CreateArchiveInput {
+  archives: [CreateArchiveConfigInput]!
+}
+
+input CreateArchiveConfigInput {
+  id: Long
+  ipAddress: String
+  archiveName: String
+}
+
+enum MutationStatus {
+  SUCCESS
+  ERROR
+  MIXED_RESULTS
+  PENDING
+}
+
+type MutationOutput {
+  status: MutationStatus
+  message: String
+  errorCode: Int
+  results: [DeviceResult]
+}
+
+type DeviceResult {
+  ipAddress: String
+  status: MutationStatus
+  message: String
+}
+
+type Administration {
+  serverInfo: ServerInfo
+  # The default SNMPv3 credential.
+  defaultV3Credential: Credential
+}
+
+type ServerInfo {
+  version: String
+}
+
+type Credential {
+  credentialName: String
+  userName: String
+  authPassword: String
+  privPassword: String
+}
+
+type Network {
+  # All managed devices. No filters and no paging.
+  devices: [Device]
+  # One managed device by IP address.
+  device(ip: String): Device
+}
+
+type NetworkMutations {
+  # Remove devices from management.
+  deleteDevices(ips: [String]): Boolean
+  rediscoverDevices(input: RediscoverDeviceInput!): MutationOutput
+}
+
+type Device {
+  id: Long
+  ip: String
+  sysName: String
+  nickName: String
+  status: Int
+  up: Boolean
+  down: Boolean
+  unknown: Boolean
+  maintenance: Boolean
+  deviceDisplayFamily: String
+  firmware: String
+  sitePath: String
+  # Hundredths of a second.
+  sysUpTime: Long
+  deviceData: DeviceData
+}
+
+type DeviceData {
+  serialNumber: String
+  family: String
+  subFamily: String
+  vendor: String
+  status: String
+}
+
+type AccessControl {
+  # End systems, one page at a time.
+  endSystems(firstResult: Int, maxResults: Int): EndSystemList
+  # One end system by MAC address. The argument is optional in the schema only.
+  endSystemByMac(macAddress: String): EndSystemResult
+  group(name: String!): Group
+  allGroups: [Group]
+  groupInfoByName(name: String!): GroupInfo
+  endSystemInGroups(mac: String!): [GroupInfo]
+}
+
+type EndSystemResult {
+  success: Boolean
+  endSystem: EndSystem
+}
+
+type Group {
+  name: String
+  typeStr: String
+  values: [String]
+}
+
+type GroupInfo {
+  name: String
+  type: String
+  valueCount: Long
+}
+
+type EndSystemList {
+  success: Boolean
+  count: Int
+  endSystems: [EndSystem]
+}
+
+type EndSystem {
+  macAddress: String
+  ipAddress: String
+  hostName: String
+  username: String
+  state: String
+  switchIP: String
+  switchPortId: String
+}
+
+type Workflows {
+  # Executions that have finished.
+  completedExecutions(limit: Int, start: Int): [ExecutionResult]
+  # One execution with the results of its activities.
+  execution(executionId: Long!): ExecutionResult
+}
+
+type ExecutionResult {
+  executionId: Long
+  status: WorkflowStatus
+  workflowName: String
+  workflowPath: String
+  startTime: Long
+  endTime: Long
+  message: String
+  variables: Json
+  activityResults: [ActivityResult]
+}
+
+type ActivityResult {
+  name: String
+  status: WorkflowStatus
+  message: String
+  outputType: String
+  output: ObjectScalar
+}
+
+enum WorkflowStatus {
+  SUCCESS
+  FAILED
+  COMPLETED
+}

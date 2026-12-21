@@ -3,7 +3,7 @@
  * Entry point: serve MCP over stdio, or manage profiles (`xiq-se-mcp profile …`).
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { runProfileCommand } from "./cli.js";
+import { runProfileCommand, USAGE as PROFILE_USAGE } from "./cli.js";
 import { ConfigError, loadConfig, loadLogLevel } from "./config.js";
 import { Instances, type InstanceSource } from "./instances.js";
 import { createLogger } from "./logger.js";
@@ -31,6 +31,10 @@ function loadSources(): Map<string, InstanceSource> {
       auth,
       enableWrites,
       loadConfig: () => loadProfileConfig(name, profile, secrets),
+      stillWritable: () => {
+        const now = readProfiles(path).get(name);
+        return now?.enableWrites === true && now.host === host && now.port === port;
+      },
     });
   }
   if (sources.size === 0) {
@@ -39,14 +43,37 @@ function loadSources(): Map<string, InstanceSource> {
   return sources;
 }
 
+const HELP = `xiq-se-mcp ${VERSION} - unofficial MCP server for ExtremeCloud IQ - Site Engine (XIQ-SE)
+
+Usage:
+  xiq-se-mcp                 start the MCP server on stdio (this is what an MCP client runs)
+  xiq-se-mcp profile ...     manage profiles (one profile = one XIQ-SE instance)
+  xiq-se-mcp --help | -h     show this help
+  xiq-se-mcp --version | -v  show the version
+
+Profile commands (also: xiq-se-mcp profile --help):
+
+${PROFILE_USAGE.replace(/^Usage:\n/, "")}
+
+Environment: XIQSE_LOG_LEVEL (debug|info|warn|error), XIQSE_TIMEOUT_MS, XIQSE_PROFILES_FILE.
+Docs: README.md and docs/DESIGN.md in the repository.`;
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "--help" || command === "-h" || command === "help") {
+    process.stdout.write(HELP + "\n");
+    return;
+  }
+  if (command === "--version" || command === "-v") {
+    process.stdout.write(VERSION + "\n");
+    return;
+  }
   if (command === "profile") {
     await runProfileCommand(args, { path: profilesPath(), secrets: new KeychainSecretStore() });
     return;
   }
   if (command !== undefined) {
-    throw new ConfigError(`Unknown command "${command}". Available: profile`);
+    throw new ConfigError(`Unknown command "${command}". Available: profile. Try --help.`);
   }
 
   const logger = createLogger(loadLogLevel());

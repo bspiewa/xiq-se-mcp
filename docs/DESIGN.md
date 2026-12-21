@@ -94,7 +94,8 @@ Schema docs: https://documentation.extremenetworks.com/XIQ-SE_API/25.5.10/GraphQ
 - `network.siteTree` (`Json`) carries per-site health metrics in `chartData`: `availability.device`, `availability.site`, `capacity.errors` (port health), `capacity.usage`, `configuration.firmware` (reference firmware), `configuration.archive`, `rfqi.*` (AP quality) — each with `value/totalValue` and `impactStatus`.
 - **No alarm or event-log query in the NBI.** `ALARM` appears only as a workflow `TaskScope` / `VariableScope` (workflows can be triggered by alarms).
 - Mutation outputs share `{ status: MutationStatus (SUCCESS | ERROR | MIXED_RESULTS | PENDING), message, errorCode, operationId, results }`. `MIXED_RESULTS` must be reported as partial failure.
-- `createArchive(input: { archives: [{ id?, ipAddress?, archiveName?, archiveDescription? }] })` — both forms exist; semantics still to test with a device.
+- `createArchive(input: { archives: [{ id?, ipAddress?, archiveName?, archiveDescription? }] })` — on 26.11.10.77 a call with only `ipAddress` + `archiveName` fails with `ERROR` / "Not found" (the per-device `status` still says `SUCCESS`), for a new and for an existing archive name. With the device id as `id` it works (backup confirmed in the GUI), so `create_archive` always sends it. `SUCCESS` comes back at once, before the transfer ends, and `InvArchive.numberOfDevices` did not change after the backup, so neither proves that a copy exists; check the GUI.
+- On-demand backups from the GUI go to the archive `Site Engine Archive`, which XIQ-SE creates on first use. Each backup is a separate version in the archive, named after its start time (so `numberOfDevices` probably counts one version, not the whole archive). The transfer (SFTP) of one FE switch took about a minute.
 - GraphQL validation error example: `Validation error of type FieldUndefined: Field 'devicesX' in type 'Network' is undefined @ 'network/devicesX'` (HTTP 200, mapped to `graphql` error).
 - The lab ships many system workflows under `/Workflows/System/...` (`allWorkflows` returns `id, name, path, category`).
 - **OAuth verified:** token response is `{ access_token, token_type: "bearer" }` — **no `expires_in`**. The token is an RS256 JWT
@@ -118,6 +119,15 @@ query`, although omitting the argument works. `run_query` removes unset variable
 - `network.devices` returns `status: 1` for devices that are up.
 - The SDL is not strictly valid: a few types have empty bodies and custom scalars (`Long`, `Json`, …) are not declared.
   `src/schema/load.ts` handles both.
+
+### Response shapes seen in the lab (26.11.10.77, 2026-12-21)
+
+- `network.devices` with Fabric Engine, EXOS, cloud-native APs, third-party devices and a Control engine: `nickName` is
+  `""` or `null`; `deviceData.status` is `"ZTP+ Complete"` or `null`; third-party devices have family `Unknown` and vendor
+  `enterprises_<SNMP enterprise number>`; `sysUpTime` is in hundredths of a second.
+- Workflow results: `execution(executionId: Long!)` → `activityResults { name status outputType output message deviceResults }`;
+  times are epoch milliseconds (`startTime`, `endTime`). An execution can be `COMPLETED` while one activity is `FAILED`,
+  so `get_execution` must report activity failures, not only the overall status.
 
 ### From `schema.idl` of 26.11.10.77 (read 2026-12-16)
 
@@ -159,7 +169,15 @@ Every tool takes `profile`, except `list_profiles`.
 - The index is built from each profile's own schema, since customers run different versions; cache it by schema hash.
 - Write our own short descriptions for important operations that have none. This helps any search method.
 
-### Search method: text search first, embeddings to be measured
+### Search method: BM25 + synonyms, English queries
+
+**Decision (2026-12-17): BM25 with the synonym dictionary; no embeddings for now.** The calling model writes `search_api`
+queries in English and translates from other languages itself (the tool description tells it to), so the Polish results
+below do not count against BM25. In English, the BM25 + e5 hybrid adds only 4 points in the top 5 (83% vs 79%) and costs
+about 200 MB (model plus native ONNX Runtime). Reconsider the hybrid if Polish queries must work untranslated, or if the
+schema grows a lot.
+
+First round, which led to the separate query and mutation lists and the synonym dictionary:
 
 35 administrator questions (`docs/search-eval.json`); right operation in the top 5:
 
@@ -172,11 +190,20 @@ Every tool takes `profile`, except `list_profiles`.
 The last row is optimistic, because the dictionary was written with the questions in view; measure again on new questions.
 In the first row, adding names of result fields to the index made results slightly worse (16).
 
-Open: local embeddings (`all-MiniLM-L6-v2`, English, 23 MB, or `multilingual-e5-small`, 118 MB, both quantized ONNX), alone or
-combined with BM25. Speed is not a concern; the cost is package size and native ONNX Runtime binaries per platform (WASM is
-the portable alternative). A model must ship inside the package: downloading it at runtime would break "talks only to
-XIQ-SE" and fail on isolated networks. The maintainer leans towards semantic search, but has not yet approved downloading
-the models for the comparison. The tool interface is the same either way, so this does not block the work.
+Measured 2026-12-17 with `scripts/search-eval.ts` (tables in `docs/search-eval-results.md`), on 80 held-out questions
+that the synonym dictionary was not written for; right operation in the top 5:
+
+| Variant                          | English | Polish |
+| -------------------------------- | ------- | ------ |
+| BM25 + synonyms (current)        | 79%     | 34%    |
+| `all-MiniLM-L6-v2`               | 80%     | 43%    |
+| `multilingual-e5-small`          | 75%     | 63%    |
+| RRF of BM25 and e5 (rank fusion) | 83%     | 66%    |
+
+The script, the `@huggingface/transformers` devDependency and the eval sets stay, so the comparison can be repeated.
+Neither the library nor a model is part of the package: a server model would have to ship inside it (downloading at
+runtime would break "talks only to XIQ-SE" and fail on isolated networks). The two models were downloaded for the local
+experiment only, with the maintainer's approval.
 
 ### Implementation of the generic tools (2026-12-17)
 
@@ -214,8 +241,29 @@ tools work; decide then.
 
 - `plan_change` / `apply_change(token)` (`destructiveHint: true`)
 - Initial supported changes: add/remove MAC in end-system group, `reauthenticate`, `rediscoverDevices`, `createArchive` (backup)
-- `run_workflow` — treated as write (workflows can do anything), except an allowlist of read-only workflows from config.
+- `run_workflow` (roadmap step 12) — treated as write (workflows can do anything), except an allowlist of read-only workflows from config.
   Waits ~30 s with progress notifications, else returns `executionId` for `get_execution`.
+
+### Credential profiles (SNMPv3 / CLI): generated passwords (decision 2026-12-18, not implemented yet)
+
+For write tools that create credential profiles, the user supplies only the **user names**. The MCP generates the passwords
+and keys itself, so they never pass through the model or the chat.
+
+- Generation with `crypto.randomBytes` (Python analogy: `secrets.token_urlsafe`). **Password policy (maintainer's decision,
+  2026-12-18):** 16 characters, letters and digits, no whitespace, and at most a few special characters from a small safe set
+  (to be fixed when the tool is built, e.g. `-_.`). Draw characters without modulo bias (rejection sampling), and guarantee at
+  least one lowercase letter, one uppercase letter and one digit. If a device refuses a password, the customer changes it in
+  the XIQ-SE GUI.
+- The value is placed straight into the mutation variables. It is **not** returned in the tool result, **not** written to the
+  audit log and **not** logged; the audit entry records only that a credential profile was created and its name. The generic
+  secret redaction (§5) must also cover the request side for these tools.
+- The user reads the passwords in the XIQ-SE GUI (Site Engine can display them to a user with the right role), so the MCP
+  does not have to store or show them.
+- The same credentials must also reach the switches. **Verified by the maintainer (2026-12-18):** XIQ-SE pushes them itself when
+  a device is added through ZTP+ or through scripts / workflows, so the MCP only creates the credential profiles and needs no
+  separate rollout. Devices that are already managed keep their old credentials until they are re-onboarded or a workflow
+  changes them.
+- Both stay behind plan → apply, with `destructiveHint`, and only in a profile in write mode.
 
 ### Output
 
@@ -226,6 +274,24 @@ Device/end-system strings (sysName, sysDescr, port descriptions…) are untruste
 
 - Prompts: `/inventory-report`, `/troubleshoot-endpoint <mac>`, `/site-overview <site>`
 - Resource: `schema.idl`
+
+### Write mode as built (2026-12-21)
+
+- Changes go only through `plan_change(profile, change)` → `apply_change(profile, token)`. `change` is a closed list
+  (`add_mac_to_group`, `remove_mac_from_group`, `reauthenticate`, `rediscover_devices`, `create_archive`; at most 20
+  devices per plan), each with a fixed mutation in `src/changes/actions.ts`. The model never writes a mutation, and
+  `run_query` stays read-only in write mode too.
+- `plan_change` reads the current state and refuses an unknown or non-MAC group, an unknown device or end system.
+- Group membership comes from `values` of `group` and `allGroups`. On 26.11.10.77 `endSystemInGroups` returned null and
+  `GroupInfo.valueCount` 0 for a MAC that was in the group, so neither is used.
+- Token: random, in memory, bound to the profile, 10 minutes, one use. It is consumed before sending, so a failed or
+  timed-out apply is never repeated automatically; the result says the outcome is unknown.
+- `SUCCESS` and `PENDING` are results, `ERROR` and `MIXED_RESULTS` are tool errors.
+- Mode switch: `profile modify <name> --mode write|read-only` (confirmed and audited). Turning writes on needs a restart.
+  Turning them off works at once, because every plan and apply re-reads the profiles file (host and port must also match).
+- Not included: the state-changing `policy` queries (`openDomain`, `closeDomain`, …). No supported change needs them;
+  revisit with policy changes. This narrows roadmap step 11.
+- `apply_change` shows only the token in the host's permission prompt; what it does is in the plan in the chat.
 
 ## 6. Companion XIQ-SE workflows (optional, later stage)
 
@@ -240,7 +306,7 @@ Shipped in the repo for import into XIQ-SE; tools appear only if the server dete
 
 ### Profiles (normal use)
 
-Managed with `xiq-se-mcp profile add | list | test | remove`. `add` prompts for the client secret / password,
+Managed with `xiq-se-mcp profile add | modify | list | test | remove`. `add` prompts for the client secret / password,
 checks the login and saves only if it works (`--no-check` skips the check). Restart the MCP server after a change.
 
 - `~/.xiq-se-mcp/profiles.json` (or `XIQSE_PROFILES_FILE`): host, port, auth type, client ID / username, TLS,
@@ -273,25 +339,41 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 
 ## 8. Roadmap
 
+**Maintainer's order (2026-12-21):** mock server (step 4, done) → write mode (step 11) → MCPB packaging (step 10) → commit and
+publish on GitHub.
+
+Updated 2026-12-18. Workflows are a main use case, so they are split into a read-only stage (the user runs a workflow in
+XIQ-SE, the MCP reads its result) and a write stage (the MCP starts the workflow and collects the result).
+
 1. Scaffold: npm + TypeScript (strict, ESM), `vitest`, ESLint + Prettier, NBI client (OAuth + renewal, Basic, TLS options, GraphQL variables, error mapping), audit log, `check_connection` — **done**
 2. Profiles with secrets in the OS credential store, `profile` commands, `list_profiles` — **done**
 3. Generic tools: `search_api`, `describe_type`, `run_query` — **done**
-4. Network tools with our own logic: `inventory_summary`, `list_devices`, `export_inventory`
-5. Access Control read tools, if still needed
-6. Prompts
-7. Mock GraphQL server (from a small hand-written schema, not Extreme's file) for CI + eval set of natural-language prompts → expected tool calls
-8. Write mode (plan/apply) for initial mutations. Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
-9. Workflow tools, then companion workflows (CLI show, archived config)
-10. MCPB packaging (per-platform keyring binaries; how Desktop-only users without Node add profiles), README, CONTRIBUTING, release
+4. Mock XIQ-SE and CI — **done** (`test/mock/`: a real HTTPS server with a self-signed certificate, hand-written `schema.graphql` and fixtures, serving OAuth, `schema.idl` and `/nbi/graphql` through graphql-js; `test/e2e.test.ts` runs the whole stack against it. Extended 2026-12-21: it reproduces the real quirks (`#` comments, undeclared scalars, an empty type, HTML login page on 401, 600 s token, "Internal Server Error" for unset variables) and covers secret redaction, truncation, token renewal and profile separation. Fixtures copy the shapes seen in the lab, but every value is invented (RFC 5737 / 7042 ranges): never paste lab responses into the repo. GitHub Actions in `.github/workflows/ci.yml`: typecheck, lint, test, build on Node 20 and 22, Linux/macOS/Windows because of the native keyring binaries, plus `npm audit`). Still to add: an eval set of natural-language prompts → expected tool calls
+5. **Workflows, read-only stage:** the user starts a workflow in XIQ-SE and the MCP reads status and result. Verified by the maintainer on the lab (2026-12-18) with the generic `run_query` (`workflows { completedExecutions / execution }`). Remaining: dedicated tools `list_workflows`, `describe_workflow`, `get_execution` with parsing of `activityResults.output` and secret filtering, if the generic tool proves too clumsy
+6. ~~Network tools with our own logic (`inventory_summary`, `list_devices`, `export_inventory`)~~ — **parked** (2026-12-18); the generic tools cover inventory questions for now. Revisit after release if real use shows a need
+7. Access Control read tools, if still needed
+8. Prompts, including ones that read workflow results (e.g. "show the result of the last run of workflow X")
+9. **Release preparation, v0.1:** security review (`run_query` guard and allowlist, secret filter, audit log content, TLS-off default, file paths), SECURITY.md (private vulnerability reporting), CONTRIBUTING.md, CHANGELOG, issue/PR templates, `docs/SETUP.md` (OAuth client in Client API Access step by step, minimal read-only role, OAuth vs Basic, `--ca-cert`), disclaimer (unofficial, no warranty, trademarks, use a read-only account), tested XIQ-SE versions, README fixes, check that no text copied from Extreme's schema is in the repo
+10. MCPB packaging (bundle from a production-only install, `npm ci --omit=dev`; per-platform keyring binaries; `manifest.json`; how Desktop-only users without Node add profiles), npm publish with provenance (check that the name `xiq-se-mcp` is free), tag and GitHub Release
+11. Write mode (plan/apply) for initial mutations — **built 2026-12-21** (§5 "Write mode as built"), mutations not yet
+    tried on a real instance. Original scope: Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
+12. **Workflows, write stage:** `run_workflow` (`startWorkflow`, `stopWorkflow`) in write mode: the MCP starts a workflow with variables, waits for it (progress notifications) and collects the result through the read tools from step 5. Plan → apply with a token; allowlist of workflows runnable without write mode (`readOnlyWorkflows`)
+13. Companion workflows shipped in the repo (CLI show, archived config), see §6
+
+Publishing v0.1 can happen after step 9 (generic tools plus read-only workflow results) or earlier; the repo owner
+publishes on their own GitHub account and keeps the existing git author data.
 
 ## 9. Open questions (to verify in the lab)
 
+- Write mode on a real instance: what do `PENDING` results look like, and does a standalone `reauthenticate` work? (Adding
+  and removing a MAC, `rediscoverDevices` and `createArchive` worked on 26.11.10.77.)
 - Meaning of the `Device.status` integer values (1 = up seen; others unknown)
 - Can policy reads with `fromDatabase: true` be allowlisted (do they leave the domain cache untouched)?
-- `createArchive`: runs an existing archive by `id` or creates a new one for `ipAddress`? (both fields exist; test with a device)
+- `createArchive` with the device id: does it create an archive that does not exist yet?
 - Workflow result format in `activityResults.output` for CLI output
 - Can workflow scripts read Inventory Manager archive files?
 - Target platforms for show-command allowlist (EXOS/Switch Engine, VOSS/Fabric Engine, others)
+- ~~Does XIQ-SE push generated SNMPv3/CLI credentials to devices?~~ Yes, on ZTP+ and script/workflow onboarding (see §5 "Credential profiles").
 - Which customer workflows (if any) to allowlist as read-only
 - CSV only, or XLSX export too?
 - ~~Device lookup by IP only, or also sysName/nickName?~~ NBI has only `device(ip)`; name lookup = client-side filter over `devices`.
