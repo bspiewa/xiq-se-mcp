@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -24,7 +24,10 @@ describe("JsonlAuditLog", () => {
   it("does not throw when the log cannot be written", async () => {
     const errors: string[] = [];
     const logger = { ...silentLogger, error: (m: string) => void errors.push(m) };
-    const log = new JsonlAuditLog("/dev/null/cannot/audit.jsonl", logger);
+    // A regular file cannot be a parent directory, on any platform.
+    const file = join(mkdtempSync(join(tmpdir(), "xiqse-")), "file");
+    writeFileSync(file, "");
+    const log = new JsonlAuditLog(join(file, "audit.jsonl"), logger);
     await log.record({ ts: "", instance: "lab", kind: "query", status: "ok", durationMs: 0 });
     await log.record({ ts: "", instance: "lab", kind: "query", status: "ok", durationMs: 0 });
     expect(errors).toHaveLength(1); // warned once

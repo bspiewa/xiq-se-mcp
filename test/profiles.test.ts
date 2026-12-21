@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runProfileCommand } from "../src/cli.js";
 import { ConfigError } from "../src/config.js";
@@ -165,7 +165,7 @@ describe("profile modify", () => {
       username: "root",
       port: 9443,
       tlsVerify: true,
-      outputDir: "/tmp/out",
+      outputDir: resolve("/tmp/out"),
     });
     await modify(["--clear-output-dir", "--no-tls-verify", "--no-check"]);
     const cleared = readProfiles(path).get("lab");
