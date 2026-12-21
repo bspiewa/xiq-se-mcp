@@ -1,0 +1,106 @@
+# How it works
+
+XIQ-SE exposes about 270 GraphQL operations. Instead of one MCP tool per operation, the server offers a few generic
+tools that cover the whole NBI:
+
+1. the assistant describes what it needs → `search_api` returns matching operations with a ready-to-edit query,
+2. it adjusts the fields and sends the query → `run_query` validates and runs it, read-only,
+3. it explains a type it is unsure about → `describe_type`.
+
+Design principles (details in [DESIGN.md](DESIGN.md)):
+
+- **One server, many profiles.** One profile = one XIQ-SE instance (e.g. one customer). Every tool call must name its
+  profile; there is no "current" profile, so a call cannot silently hit the wrong customer.
+- **Read-only by default.** `run_query` refuses mutations. So are queries that change server state, and fields that return
+  secrets (passwords, keys, community strings). Secret values are also filtered out of results.
+- **Secrets stay in the OS credential store** (Keychain / Credential Manager / Secret Service), never in the profiles file.
+- **No telemetry.** The server talks only to the XIQ-SE instances you configure. Every NBI call is appended to a local
+  JSONL audit log.
+- Data from the network (device names, descriptions) is treated as untrusted content, not as instructions.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([Administrator]) <--> client["MCP client<br/>Claude Desktop / Claude Code"]
+    client <-->|"MCP over stdio"| server
+
+    subgraph server["xiq-se-mcp (Node.js, runs on your machine)"]
+        direction TB
+        tools["Tools<br/>list_profiles · check_connection<br/>search_api · describe_type · run_query"]
+        subgraph schema["Schema layer (per profile)"]
+            direction TB
+            store["Schema store<br/>parsed SDL + operation index<br/>(cached in memory)"]
+            search["Search<br/>BM25 + synonyms<br/>queries and mutations ranked separately"]
+            guard["Guard<br/>validate against schema<br/>operation allowlist<br/>refuse secret fields"]
+            filter["Result filter<br/>redact secrets<br/>cap response size"]
+        end
+        profiles["Profiles<br/>profiles.json + OS keychain"]
+        nbi["NBI client<br/>OAuth2 / Basic · TLS options<br/>GraphQL variables"]
+        audit[("Audit log<br/>JSONL")]
+
+        tools --> store
+        tools --> search
+        tools --> guard
+        tools --> filter
+        tools --> profiles
+        tools --> nbi
+        nbi --> audit
+    end
+
+    nbi <-->|"HTTPS /nbi/graphql<br/>+ schema.idl"| xiq["XIQ-SE instance<br/>(one per profile)"]
+```
+
+### Request flow: `search_api` and `run_query`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Administrator
+    participant C as MCP client (LLM)
+    participant S as xiq-se-mcp
+    participant X as XIQ-SE (profile "lab")
+
+    U->>C: "Which devices are offline?"
+    C->>S: search_api(profile="lab", query="devices offline")
+    opt first use of this profile
+        S->>X: GET /nbi/graphql/schema.idl
+        X-->>S: schema (kept in memory)
+    end
+    S-->>C: ranked operations + query templates
+    C->>S: run_query(profile="lab", query, variables)
+    S->>S: parse and validate, allowlist, refuse secret fields
+    alt query not allowed
+        S-->>C: tool error with the reason
+    else allowed
+        S->>X: POST /nbi/graphql (token, variables)
+        X-->>S: JSON data
+        S->>S: redact secrets, cap size, write audit entry
+        S-->>C: [lab] result
+    end
+    C-->>U: answer
+```
+
+## Tools
+
+Every tool except `list_profiles` takes a required `profile` argument. `plan_change` and `apply_change` exist only when some profile is in
+write mode; all other tools are read-only.
+
+| Tool               | What it does                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_profiles`    | Lists configured profiles (host, mode). Reads no secrets.                                                                                |
+| `check_connection` | Logs in and reports the XIQ-SE version and the account's roles.                                                                          |
+| `search_api`       | Finds NBI operations for a task described **in English**. Returns ranked queries and, separately, mutations, each with a query template. |
+| `describe_type`    | Shows the fields of a GraphQL type, enum or input.                                                                                       |
+| `run_query`        | Runs one read-only GraphQL query. Values go in `variables`. Refuses mutations, state-changing queries and secret fields.                 |
+| `plan_change`      | Checks the current state and describes one change. Changes nothing and returns a one-time token.                                         |
+| `apply_change`     | Sends the planned change. The token is valid for 10 minutes, once, for the same profile.                                                 |
+
+Large results are cut to about 40 000 characters, and the cut is reported.
+
+## Making changes
+
+Enable write mode for one profile with `profile modify <name> --mode write` and restart the server. Supported changes:
+add or remove a MAC address in an end-system group, reauthenticate an end system, rediscover devices and archive device
+configurations. Nothing else can be changed: the assistant cannot write its own mutations. It is told to show you the
+plan and wait for your agreement. Switching a profile back with `--mode read-only` blocks changes at once.

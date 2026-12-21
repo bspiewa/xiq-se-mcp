@@ -383,6 +383,10 @@ XIQ-SE, the MCP reads its result) and a write stage (the MCP starts the workflow
 Publishing v0.1 can happen after step 9 (generic tools plus read-only workflow results) or earlier; the repo owner
 publishes on their own GitHub account and keeps the existing git author data.
 
+**Release v0.1.0 (2026-12-21):** public repository `bspiewa/xiq-se-mcp`; the `.mcpb` is attached to the GitHub Release,
+npm is not published yet. `README.md` is for people who only install the bundle; the rest lives in `docs/INSTALL.md`,
+`docs/HOW-IT-WORKS.md` and `docs/DEVELOPMENT.md`.
+
 ## 9. Open questions (to verify in the lab)
 
 - Write mode on a real instance: what do `PENDING` results look like, and does a standalone `reauthenticate` work? (Adding
