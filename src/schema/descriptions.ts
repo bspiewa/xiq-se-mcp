@@ -19,7 +19,8 @@ export const DESCRIPTIONS: Record<string, string> = {
   "accessControl.engines": "NAC (access control) engines, the RADIUS appliances.",
   "accessControl.radiusServers": "Configured RADIUS servers.",
   "accessControl.ldapConfigs": "LDAP and Active Directory connection settings.",
-  "accessControl.endSystemInGroups": "Groups that a MAC address belongs to.",
+  "accessControl.endSystemInGroups":
+    "Unreliable: can return null for a MAC that is in a group (seen on 26.11). To find the groups of a MAC, use accessControl.allGroups and look for it in `values`.",
   "accessControl.group": "One end-system or user group with its entries (members).",
   "accessControl.macLock": "Whether a MAC address is locked to a switch port.",
   "accessControl.switch": "Access control settings of one switch (RADIUS client), by IP address.",

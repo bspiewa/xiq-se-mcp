@@ -85,7 +85,7 @@ const EnvSchema = z.object({
     .transform((v) => (v === undefined ? 8443 : Number(v)))
     .pipe(z.number().int().min(1).max(65535)),
   XIQSE_LABEL: optionalString,
-  XIQSE_AUTH: optionalString.pipe(z.enum(["oauth", "basic"]).default("oauth")),
+  XIQSE_AUTH: optionalString.pipe(z.enum(["oauth", "basic"]).optional()),
   XIQSE_CLIENT_ID: optionalString,
   XIQSE_CLIENT_SECRET: optionalSecret,
   XIQSE_USERNAME: optionalString,
@@ -123,7 +123,9 @@ function fileSafe(value: string): string {
 }
 
 function buildAuth(env: Env): AuthConfig {
-  if (env.XIQSE_AUTH === "basic") {
+  // Without XIQSE_AUTH the filled-in fields decide (the Claude Desktop form has no choice list).
+  const kind = env.XIQSE_AUTH ?? (env.XIQSE_USERNAME && !env.XIQSE_CLIENT_ID ? "basic" : "oauth");
+  if (kind === "basic") {
     if (!env.XIQSE_USERNAME || !env.XIQSE_PASSWORD) {
       throw new ConfigError("XIQSE_AUTH=basic requires XIQSE_USERNAME and XIQSE_PASSWORD");
     }
@@ -165,7 +167,8 @@ export function loadConfig(source: Record<string, string | undefined> = process.
 
   const host = env.XIQSE_HOST;
   if (!host) throw new ConfigError("XIQSE_HOST is required (hostname or IP of XIQ-SE)");
-  if (host.includes("://") || host.includes("/")) {
+  // `@`, `?` and `#` would change which server the URL points to.
+  if (/[/\\@?#\s]/.test(host)) {
     throw new ConfigError(
       `XIQSE_HOST must be a hostname or IP without scheme or path, got "${host}"`,
     );

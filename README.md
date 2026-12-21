@@ -5,7 +5,7 @@ AI assistant (Claude Desktop, Claude Code, any MCP client) answer questions abou
 **Northbound Interface (NBI, GraphQL)**.
 
 > **Not affiliated with Extreme Networks.** Early development (v0.1): the generic read-only tools and a first set of
-> confirmed changes work; packaging is on the roadmap (see [Status](#status)).
+> confirmed changes work; nothing is published yet (see [Status](#status)).
 
 ## What it does
 
@@ -17,7 +17,7 @@ tools that cover the whole NBI:
 3. it explains a type it is unsure about → `describe_type`.
 
 Typical questions: _"How many devices are offline at site X?"_, _"Which firmware runs on the access switches?"_,
-_"Which groups is this MAC address in?"_
+_"Where is this MAC address connected?"_
 
 Design principles (details in [docs/DESIGN.md](docs/DESIGN.md)):
 
@@ -105,15 +105,26 @@ sequenceDiagram
 
 ## Installation
 
-The npm package and the one-click Claude Desktop bundle (MCPB) are planned but **not published yet**. For now, build
-from source:
+The npm package and the Claude Desktop bundle (MCPB) are **not published yet**. For now, build from source:
 
 ```bash
 git clone <this repository> xiq-se-mcp
 cd xiq-se-mcp
 npm install
 npm run build
+npm run mcpb    # optional: Claude Desktop bundle in build/
 ```
+
+### Claude Desktop bundle
+
+Open the `.mcpb` file with Claude Desktop (or drag it into _Settings → Extensions_). Node.js is not needed on that
+machine. In the extension settings, either:
+
+- fill in the host and account of **one** XIQ-SE instance (the secret is kept in the OS keychain), or
+- leave the host empty to use the profiles below (one per instance).
+
+**macOS:** allow Claude to access the local network (_System Settings → Privacy & Security → Local Network_), then
+restart Claude Desktop. Without this the server cannot reach an XIQ-SE on your local network.
 
 ## Configuration: profiles
 
@@ -157,7 +168,7 @@ Register the built server with your MCP client. Replace the path with the locati
 claude mcp add xiq-se -- node /absolute/path/to/xiq-se-mcp/dist/index.js
 ```
 
-### Claude Desktop
+### Claude Desktop (without the bundle)
 
 Add the server to `claude_desktop_config.json`:
 
@@ -300,7 +311,7 @@ held-out file (the operation names come from `search_api` or `describe_type`) an
 Done: NBI client, audit log, profiles, `list_profiles`, `check_connection`, `search_api`, `describe_type`, `run_query`,
 `plan_change`, `apply_change`, a mock XIQ-SE for tests and CI.
 Planned: curated network tools (`inventory_summary`, `list_devices`, export), Access Control read tools, prompts, more
-change types, workflow tools, MCPB bundle and npm package.
+change types, workflow tools, publishing the MCPB bundle and npm package.
 See the roadmap in [docs/DESIGN.md](docs/DESIGN.md) §8.
 
 ## License

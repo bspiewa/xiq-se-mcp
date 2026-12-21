@@ -37,6 +37,14 @@ type Device {
   uptime: Long
   credential: Credential
   vars: [CustomVariable]
+  outputs: [VariableDefinition]
+  setGroups(groups: [String]): String
+}
+type VariableDefinition {
+  name: String
+  type: String
+  value: String
+  defaultValue: String
 }
 type Credential {
   credentialName: String
@@ -75,6 +83,8 @@ describe("checkQuery", () => {
     ],
     ["{ network { devices { vars { value } } } }", /next to "value"/],
     ["{ network { devices { vars { n: name value } } } }", /aliases/],
+    ['{ network { devices { setGroups(groups: ["a"]) } } }', /change server state/],
+    ["{ network { devices { outputs { defaultValue } } } }", /next to "value"/],
     ["{ network { nothing } }", /Invalid query/],
     ["{ __schema { types { name } } }", /refused/],
   ])("refuses %s", (query, message) => {
@@ -109,6 +119,21 @@ describe("redactResult", () => {
     expect(redacted).not.toMatch(/s[1-6]/);
     expect(redacted).toContain("ip=10.0.0.1");
     expect(redacted).toContain("name=x");
+  });
+
+  it("covers other spellings, escaped JSON, numbers, PEM keys and typed variables", () => {
+    const redacted = JSON.stringify(
+      redactResult({
+        privateKey: "s1",
+        accessToken: "s2",
+        pwd: "s3",
+        password: 90001,
+        json: JSON.stringify({ inner: JSON.stringify({ sharedSecret: "two words s4" }) }),
+        pem: "-----BEGIN RSA PRIVATE KEY-----\ns5\n-----END RSA PRIVATE KEY-----",
+        outputs: [{ name: "login", type: "password", value: "s6", defaultValue: "s7" }],
+      }),
+    );
+    expect(redacted).not.toMatch(/s[1-7]|90001/);
   });
 
   it("keeps ordinary values and credential objects", () => {

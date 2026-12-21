@@ -25,6 +25,7 @@
   ],
   "scripts": {
     "dev": "tsx src/index.ts",
+    "mcpb": "tsx scripts/build-mcpb.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -41,6 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "~2.1.2",
     "@eslint/js": "^10.0.1",
     "@huggingface/transformers": "^4.3.2",
     "@types/node": "^24.0.0",

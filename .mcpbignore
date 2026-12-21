@@ -1,8 +1,0 @@
-# Left out of the MCPB bundle. Also install with `npm ci --omit=dev` before packing,
-# so that devDependencies (e.g. @huggingface/transformers) are not in node_modules.
-docs/
-scripts/
-src/
-test/
-# Copyright Extreme Networks: must never be distributed
-schema.idl

@@ -14,7 +14,8 @@ import {
 import { isAllowedQuery } from "./allowlist.js";
 import { DESCRIPTIONS } from "./descriptions.js";
 import { commentOf } from "./load.js";
-import { isSecretField } from "./secrets.js";
+import { isSetterField } from "./guard.js";
+import { isSecretField, PAIR_TYPE } from "./secrets.js";
 
 export interface Operation {
   /** e.g. "network.devices" */
@@ -74,9 +75,12 @@ function selection(type: GraphQLNamedType, depth: number): string {
   if (!isObjectType(type) && !isInterfaceType(type)) return "{ __typename }";
 
   const fields = Object.values(type.getFields()).filter(
-    (f) => !f.args.some((a) => isNonNullType(a.type)) && !isSecretField(f.name, f.type),
+    (f) =>
+      !f.args.some((a) => isNonNullType(a.type)) &&
+      !isSecretField(f.name, f.type) &&
+      !isSetterField(f.name, f.args),
   );
-  const pairType = /^(CustomVariable|mapEntry_)/.test(type.name);
+  const pairType = PAIR_TYPE.test(type.name);
   const leaves = fields
     .filter((f) => isLeaf(getNamedType(f.type)) && !f.deprecationReason)
     .sort((a, b) => Number(PREFERRED.test(b.name)) - Number(PREFERRED.test(a.name)))

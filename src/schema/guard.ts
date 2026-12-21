@@ -13,7 +13,7 @@ import {
   type GraphQLSchema,
 } from "graphql";
 import { isAllowedQuery } from "./allowlist.js";
-import { isSecretField } from "./secrets.js";
+import { isSecretField, PAIR_TYPE } from "./secrets.js";
 
 const MAX_QUERY_LENGTH = 10_000;
 
@@ -27,8 +27,13 @@ function areaTypes(schema: GraphQLSchema): Map<string, string> {
   return new Map(fields.map((field) => [getNamedType(field.type).name, field.name]));
 }
 
-/** Types holding name/value pairs: the value can only be filtered if the name comes with it. */
-const PAIR_TYPE = /^(CustomVariable|mapEntry_)/;
+/**
+ * Fields below the operation level that sound like they change something, e.g.
+ * `Workflow.setNetworkGroups(networkGroups:)`. Only fields with arguments count.
+ */
+export function isSetterField(name: string, args: readonly unknown[]): boolean {
+  return args.length > 0 && /^(set|add|remove|delete|create|update|clear|reset)[A-Z]/.test(name);
+}
 
 /** Throws `QueryRejected` unless the document is one read-only, secret-free query. */
 export function checkQuery(schema: GraphQLSchema, source: string): void {
@@ -80,6 +85,9 @@ export function checkQuery(schema: GraphQLSchema, source: string): void {
         }
 
         const field = types.getFieldDef();
+        if (field && !area && isSetterField(name, field.args)) {
+          problems.add(`${parent.name}.${name} may change server state`);
+        }
         if (field && isSecretField(name, field.type)) {
           problems.add(`${parent.name}.${name} is a secret field, remove it`);
         }
@@ -92,7 +100,8 @@ export function checkQuery(schema: GraphQLSchema, source: string): void {
         const name = type ? getNamedType(type).name : "";
         if (!PAIR_TYPE.test(name)) return;
         const selected = node.selections.map((s) => (s.kind === Kind.FIELD ? s.name.value : ""));
-        if (selected.includes("value") && !selected.some((s) => s === "name" || s === "key")) {
+        const hasValue = selected.some((s) => s === "value" || s === "defaultValue");
+        if (hasValue && !selected.some((s) => s === "name" || s === "key")) {
           problems.add(`select "name" or "key" next to "value" in ${name}`);
         }
       },

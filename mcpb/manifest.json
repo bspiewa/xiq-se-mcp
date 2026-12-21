@@ -1,0 +1,121 @@
+{
+  "manifest_version": "0.3",
+  "name": "xiq-se-mcp",
+  "display_name": "XIQ-SE (unofficial)",
+  "version": "0.0.0",
+  "description": "Unofficial MCP server for ExtremeCloud IQ - Site Engine. Not affiliated with Extreme Networks.",
+  "long_description": "Ask questions about a network managed by ExtremeCloud IQ - Site Engine (XIQ-SE).\n\nFill in the host and account below for one XIQ-SE instance, or leave the host empty to use the profiles created with `xiq-se-mcp profile add` (one per instance).\n\nUnofficial: not affiliated with or supported by Extreme Networks.",
+  "author": { "name": "Bartosz Śpiewak" },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "XIQSE_HOST": "${user_config.host}",
+        "XIQSE_PORT": "${user_config.port}",
+        "XIQSE_LABEL": "${user_config.label}",
+        "XIQSE_CLIENT_ID": "${user_config.client_id}",
+        "XIQSE_CLIENT_SECRET": "${user_config.client_secret}",
+        "XIQSE_USERNAME": "${user_config.username}",
+        "XIQSE_PASSWORD": "${user_config.password}",
+        "XIQSE_TLS_VERIFY": "${user_config.tls_verify}",
+        "XIQSE_CA_CERT": "${user_config.ca_cert}",
+        "XIQSE_ENABLE_WRITES": "${user_config.enable_writes}"
+      }
+    }
+  },
+  "user_config": {
+    "host": {
+      "type": "string",
+      "title": "XIQ-SE host",
+      "description": "Hostname or IP address, without https://. Leave empty to use the profiles file (then all fields below are ignored).",
+      "default": "",
+      "required": false
+    },
+    "port": {
+      "type": "string",
+      "title": "Port",
+      "description": "HTTPS port of XIQ-SE.",
+      "default": "8443",
+      "required": false
+    },
+    "label": {
+      "type": "string",
+      "title": "Instance name",
+      "description": "Short name shown in every result, e.g. the customer. Defaults to the host.",
+      "default": "",
+      "required": false
+    },
+    "client_id": {
+      "type": "string",
+      "title": "OAuth client ID",
+      "description": "Recommended. Created in XIQ-SE: Administration > Client API Access.",
+      "default": "",
+      "required": false
+    },
+    "client_secret": {
+      "type": "string",
+      "title": "OAuth client secret",
+      "description": "Secret of the client above.",
+      "default": "",
+      "sensitive": true,
+      "required": false
+    },
+    "username": {
+      "type": "string",
+      "title": "Username",
+      "description": "Only if you do not use an OAuth client.",
+      "default": "",
+      "required": false
+    },
+    "password": {
+      "type": "string",
+      "title": "Password",
+      "description": "Password of the user above.",
+      "default": "",
+      "sensitive": true,
+      "required": false
+    },
+    "tls_verify": {
+      "type": "boolean",
+      "title": "Verify the TLS certificate",
+      "description": "Off by default, because XIQ-SE usually has a self-signed certificate.",
+      "default": false,
+      "required": false
+    },
+    "ca_cert": {
+      "type": "file",
+      "title": "CA certificate (PEM)",
+      "description": "Verify XIQ-SE against this CA.",
+      "default": "",
+      "required": false
+    },
+    "enable_writes": {
+      "type": "boolean",
+      "title": "Allow changes",
+      "description": "Off by default (read-only). When on, the assistant can plan and apply a few changes; each needs your approval.",
+      "default": false,
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "list_profiles", "description": "List the configured XIQ-SE instances." },
+    { "name": "check_connection", "description": "Check the login and show the XIQ-SE version." },
+    { "name": "search_api", "description": "Find NBI operations for a task." },
+    { "name": "describe_type", "description": "Show the fields of a GraphQL type." },
+    { "name": "run_query", "description": "Run one read-only GraphQL query." },
+    {
+      "name": "plan_change",
+      "description": "Describe a change without making it (write mode only)."
+    },
+    { "name": "apply_change", "description": "Send a planned change (write mode only)." }
+  ],
+  "keywords": ["extreme-networks", "xiq-se", "site-engine", "graphql"],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=20.18.1" }
+  }
+}

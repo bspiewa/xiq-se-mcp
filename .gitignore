@@ -1,9 +1,11 @@
 node_modules/
 dist/
+build/
 coverage/
 *.log
 *.jsonl
 .env
+CLAUDE.local.md
 .env.*
 !.env.example
 *.mcpb

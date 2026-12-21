@@ -12,7 +12,7 @@ import { KeychainSecretStore } from "./secrets.js";
 import { createServer } from "./server.js";
 import { VERSION } from "./version.js";
 
-/** XIQSE_HOST set: one instance from the environment. Otherwise: the profiles file. */
+/** XIQSE_HOST set and not empty: one instance from the environment. Otherwise: the profiles file. */
 function loadSources(): Map<string, InstanceSource> {
   if (process.env.XIQSE_HOST) {
     const config = loadConfig();
@@ -38,7 +38,10 @@ function loadSources(): Map<string, InstanceSource> {
     });
   }
   if (sources.size === 0) {
-    throw new ConfigError(`No profiles in ${path}. Add one with: xiq-se-mcp profile add <name>`);
+    throw new ConfigError(
+      `No profiles in ${path}. Add one with: xiq-se-mcp profile add <name>, ` +
+        "or fill in the XIQ-SE host in the Claude Desktop extension settings.",
+    );
   }
   return sources;
 }

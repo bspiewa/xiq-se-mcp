@@ -32,20 +32,20 @@ Optional exception: importing companion **workflows** into XIQ-SE (a supported c
 
 ## 3. Key decisions
 
-| Topic                 | Decision                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Topic                 | Decision                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Language / SDK        | **TypeScript** on Node.js LTS (≥20), official `@modelcontextprotocol/sdk`, `zod` for input/output schemas, `fetch` + `Agent` from the `undici` package for TLS options (Node's global fetch does not reliably accept an Agent from another undici version). TypeScript pinned to 6.0.x until typescript-eslint supports 7.x. Keep code idiomatic but readable |
-| Transport             | stdio                                                                                                                                                                                                                                                                                                                                                                                             |
-| Distribution          | **MCPB bundle** for one-click Claude Desktop install (Desktop ships Node, secrets in OS keychain via `user_config`) — main reason for choosing TypeScript; also published to npm and runnable via `npx xiq-se-mcp` (Claude Code). Package/bin name `xiq-se-mcp`                                                                                                                                   |
-| Instances             | **One server, many profiles; one profile = one XIQ-SE instance** (changed 2026-12-17, was one process per instance). Every tool takes a required `profile` argument. No "current" profile, no default, no switching, so a call can never silently hit the wrong customer. Each profile has its own client, token, TLS settings and audit log                                                      |
-| Writes                | **Disabled by default**, enabled per profile (`enableWrites`). Write tools are registered only if some profile enables writes, and must check the flag of the profile named in the call                                                                                                                                                                                                           |
-| Write confirmation    | Both: MCP `destructiveHint` annotation (host asks the user) **and** two-step `plan_change` → `apply_change(token)`                                                                                                                                                                                                                                                                                |
-| TLS                   | Customers use self-signed certs → verification **off by default**, with a loud warning; optional `XIQSE_CA_CERT` to pin a CA                                                                                                                                                                                                                                                                      |
-| Audit                 | Every call (query, timestamp, result status) appended to a local JSONL audit log                                                                                                                                                                                                                                                                                                                  |
-| Telemetry             | None. The server talks only to the configured XIQ-SE                                                                                                                                                                                                                                                                                                                                              |
-| Scale                 | Typically ≤200 devices, rarely >500 → pagination + field selection; large dumps go to file export                                                                                                                                                                                                                                                                                                 |
-| License / name        | `xiq-se-mcp`, MIT, "Unofficial — not affiliated with Extreme Networks"                                                                                                                                                                                                                                                                                                                            |
-| Language of code/docs | English everywhere (public GitHub project)                                                                                                                                                                                                                                                                                                                                                        |
+| Transport             | stdio                                                                                                                                                                                                                                                                                                                                                         |
+| Distribution          | **MCPB bundle** for one-click Claude Desktop install (Desktop ships Node, secrets in OS keychain via `user_config`) — main reason for choosing TypeScript; also published to npm and runnable via `npx xiq-se-mcp` (Claude Code). Package/bin name `xiq-se-mcp`                                                                                               |
+| Instances             | **One server, many profiles; one profile = one XIQ-SE instance** (changed 2026-12-17, was one process per instance). Every tool takes a required `profile` argument. No "current" profile, no default, no switching, so a call can never silently hit the wrong customer. Each profile has its own client, token, TLS settings and audit log                  |
+| Writes                | **Disabled by default**, enabled per profile (`enableWrites`). Write tools are registered only if some profile enables writes, and must check the flag of the profile named in the call                                                                                                                                                                       |
+| Write confirmation    | Both: MCP `destructiveHint` annotation (host asks the user) **and** two-step `plan_change` → `apply_change(token)`                                                                                                                                                                                                                                            |
+| TLS                   | Customers use self-signed certs → verification **off by default**, with a loud warning; optional `XIQSE_CA_CERT` to pin a CA                                                                                                                                                                                                                                  |
+| Audit                 | Every call (query, timestamp, result status) appended to a local JSONL audit log                                                                                                                                                                                                                                                                              |
+| Telemetry             | None. The server talks only to the configured XIQ-SE                                                                                                                                                                                                                                                                                                          |
+| Scale                 | Typically ≤200 devices, rarely >500 → pagination + field selection; large dumps go to file export                                                                                                                                                                                                                                                             |
+| License / name        | `xiq-se-mcp`, MIT, "Unofficial — not affiliated with Extreme Networks"                                                                                                                                                                                                                                                                                        |
+| Language of code/docs | English everywhere (public GitHub project)                                                                                                                                                                                                                                                                                                                    |
 
 ## 4. XIQ-SE NBI facts (verified from docs + Extreme's ExtremeScripting repo)
 
@@ -212,6 +212,9 @@ experiment only, with the maintainer's approval.
   the domain on the server. `accessControl.canConnectStart` is left out (effect unknown).
 - Secrets (`src/schema/secrets.ts`): secret schema fields are refused before sending; results are filtered again
   (keys, `key=value` and XML strings, name/value pairs). Free text such as CLI output can still hide a secret.
+- Security review (2026-12-21): the filter also covers private/API keys, tokens, PEM keys, numeric values, workflow
+  `VariableDefinition` pairs and `InvArchive.getConfigFile` (may return a device configuration). Nested fields with
+  arguments named like setters (`Workflow.setNetworkGroups`) are refused.
 - Results over 40 000 characters: the longest lists are cut and the cut is reported. No export yet.
 - Search engine behind `SearchEngine` (`src/search/engine.ts`), passed to `SchemaStore` as a factory. Current:
   BM25 + synonyms, 34/35 on `docs/search-eval.json` (English; queries and mutations, top 5 each). Synonyms and own
@@ -320,13 +323,13 @@ With profiles, only `XIQSE_LOG_LEVEL`, `XIQSE_TIMEOUT_MS` and `XIQSE_PROFILES_FI
 
 ### Environment variables (single instance, no profiles file)
 
-Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI and quick tests.
+Used when `XIQSE_HOST` is set; the profiles file is then ignored. Used by the Claude Desktop form (see below), CI and quick tests.
 
 | Var                                      | Meaning                                                               |
 | ---------------------------------------- | --------------------------------------------------------------------- |
 | `XIQSE_HOST`, `XIQSE_PORT` (8443)        | Instance address                                                      |
 | `XIQSE_CLIENT_ID`, `XIQSE_CLIENT_SECRET` | OAuth client credentials                                              |
-| `XIQSE_AUTH`                             | `oauth` (default) or `basic` (`XIQSE_USERNAME`/`XIQSE_PASSWORD`)      |
+| `XIQSE_AUTH`                             | `oauth` or `basic`; unset: `basic` if a username and no client ID     |
 | `XIQSE_LABEL`                            | Instance label shown in every result (avoid mixing customers)         |
 | `XIQSE_OUTPUT_DIR`                       | Per-customer working folder for exports                               |
 | `XIQSE_ENABLE_WRITES`                    | `false` by default                                                    |
@@ -336,6 +339,23 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Useful for CI 
 | `XIQSE_AUDIT_LOG`                        | Path of JSONL audit log (default `~/.xiq-se-mcp/audit-<label>.jsonl`) |
 | `XIQSE_LOG_LEVEL`                        | `debug` / `info` (default) / `warn` / `error`; logs go to stderr      |
 | `XIQSE_TIMEOUT_MS`                       | Per-request timeout, default 30000                                    |
+
+### Claude Desktop bundle (MCPB, built 2026-12-21)
+
+- `npm run mcpb` (`scripts/build-mcpb.ts`) writes `build/xiq-se-mcp-<version>.mcpb`. It stages `dist/` (without source
+  maps), `package.json`, `README.md`, `LICENSE` and a production-only `npm ci`, so the working tree is never packed as is
+  (this replaces the earlier `.mcpbignore`). It refuses to pack a `schema.idl`.
+- The keyring is a native module. The bundle carries it for macOS, Windows and Linux (glibc), each on arm64 and x64; the
+  packages are downloaded with `npm pack` and checked against the hashes in `package-lock.json`.
+- Manifest: `mcpb/manifest.json` (spec 0.3); the version comes from `package.json`. Every `user_config` field has a
+  default, because Claude Desktop passes an unset field without one as a literal `${user_config.…}`.
+- **Two ways to configure in Desktop** (chosen 2026-12-21, so that users without Node can use the bundle): fill in the form
+  for **one** instance (env variables, secrets kept by Desktop in the OS keychain), or leave the host empty to use the
+  profiles file (many instances, managed with the CLI). The form has no choice list, so without `XIQSE_AUTH` a username
+  and no client ID means Basic. Turning "Allow changes" on in the form is the explicit write switch in that mode.
+- Confirmed by the maintainer (2026-12-21): the bundle works in Claude Desktop on macOS. It needed the Local Network
+  permission for Claude (_System Settings → Privacy & Security → Local Network_) and a restart of the app.
+- Not tried yet: Windows and Linux. Not done: icon, signing. Open: several instances for users without Node.
 
 ## 8. Roadmap
 
@@ -354,7 +374,7 @@ XIQ-SE, the MCP reads its result) and a write stage (the MCP starts the workflow
 7. Access Control read tools, if still needed
 8. Prompts, including ones that read workflow results (e.g. "show the result of the last run of workflow X")
 9. **Release preparation, v0.1:** security review (`run_query` guard and allowlist, secret filter, audit log content, TLS-off default, file paths), SECURITY.md (private vulnerability reporting), CONTRIBUTING.md, CHANGELOG, issue/PR templates, `docs/SETUP.md` (OAuth client in Client API Access step by step, minimal read-only role, OAuth vs Basic, `--ca-cert`), disclaimer (unofficial, no warranty, trademarks, use a read-only account), tested XIQ-SE versions, README fixes, check that no text copied from Extreme's schema is in the repo
-10. MCPB packaging (bundle from a production-only install, `npm ci --omit=dev`; per-platform keyring binaries; `manifest.json`; how Desktop-only users without Node add profiles), npm publish with provenance (check that the name `xiq-se-mcp` is free), tag and GitHub Release
+10. MCPB packaging — **bundle built 2026-12-21** (§7), npm publish and release still open (bundle from a production-only install, `npm ci --omit=dev`; per-platform keyring binaries; `manifest.json`; how Desktop-only users without Node add profiles), npm publish with provenance (check that the name `xiq-se-mcp` is free), tag and GitHub Release
 11. Write mode (plan/apply) for initial mutations — **built 2026-12-21** (§5 "Write mode as built"), mutations not yet
     tried on a real instance. Original scope: Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
 12. **Workflows, write stage:** `run_workflow` (`startWorkflow`, `stopWorkflow`) in write mode: the MCP starts a workflow with variables, waits for it (progress notifications) and collects the result through the read tools from step 5. Plan → apply with a token; allowlist of workflows runnable without write mode (`readOnlyWorkflows`)
