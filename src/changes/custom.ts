@@ -41,6 +41,13 @@ const DESTRUCTIVE_NAME =
   /^(delete|remove|destroy|stop|reset|revoke|purge|reload|clear|cancel|close)/i;
 
 /**
+ * Operations that write configuration to devices (`configureDevice`, `enforceDomain`, `enforceAccessControlEngines`, ...).
+ * Refused by name, so that an operation added in another XIQ-SE version is caught too. Deploying to devices
+ * is done in the GUI, where _Enforce Preview_ shows what will change (docs/DESIGN.md §5).
+ */
+const DEPLOY_NAME = /^(configure|enforce)/i;
+
+/**
  * List-mutation values that remove entries. `REPLACE` and `REPLACE_ALL` can drop
  * entries without naming them, so they are refused too (decision 2026-12-22).
  */
@@ -141,9 +148,9 @@ export function checkMutation(
   const name = path.join(".");
   const known = index.operations.get(name);
   if (known?.kind !== "mutation") throw new ChangeRefused(`${name} is not a mutation.`);
-  if (DENIED_OPERATIONS.has(name) || DESTRUCTIVE_NAME.test(path[1])) {
+  if (DENIED_OPERATIONS.has(name) || DESTRUCTIVE_NAME.test(path[1]) || DEPLOY_NAME.test(path[1])) {
     throw new ChangeRefused(
-      `${name} is not allowed in custom mutations (it removes, stops or reconfigures). ` +
+      `${name} is not allowed in custom mutations (it removes, stops or deploys to devices). ` +
         "Do it in the XIQ-SE GUI, or use a change from plan_change if one exists.",
     );
   }

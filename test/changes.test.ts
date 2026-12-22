@@ -533,6 +533,18 @@ describe("plan_custom_mutation", () => {
       "not allowed",
     ],
     [
+      "an enforce operation",
+      'mutation { network { enforceDomain(name: "d") } }',
+      {},
+      "not allowed",
+    ],
+    [
+      "a configure operation",
+      'mutation { network { configureDevice(ips: ["192.0.2.1"]) } }',
+      {},
+      "not allowed",
+    ],
+    [
       "a literal value",
       'mutation { network { rediscoverDevices(input: { devices: [{ ipAddress: "192.0.2.1" }] }) { status } } }',
       {},

@@ -108,6 +108,7 @@ type Network {
   # One managed device by IP address.
   device(ip: String): Device
   allServiceDefinitions: [ServiceDefinitionQueryOutput]
+  sites: [Site]
 }
 
 type NetworkMutations {
@@ -116,6 +117,9 @@ type NetworkMutations {
   createServiceDefinition(input: ServiceDefinitionMutationInput!): ServiceDefinitionMutationOutput
   updateServiceDefinition(input: ServiceDefinitionMutationInput!): ServiceDefinitionMutationOutput
   rediscoverDevices(input: RediscoverDeviceInput!): MutationOutput
+  # Writes configuration to devices.
+  enforceDomain(name: String): Boolean
+  configureDevice(ips: [String]): Boolean
 }
 
 type Device {
@@ -134,6 +138,11 @@ type Device {
   # Hundredths of a second.
   sysUpTime: Long
   deviceData: DeviceData
+  chassisType: String
+  outOfService: Boolean
+  sysContact: String
+  sysLocation: String
+  policyDomain: String
 }
 
 type DeviceData {
@@ -142,6 +151,16 @@ type DeviceData {
   subFamily: String
   vendor: String
   status: String
+  enforceNeeded: Boolean
+}
+
+type Site {
+  location: String
+  siteName: String
+  sysContact: String
+  sysLocation: String
+  policyDomain: String
+  nacApplianceGroup: String
 }
 
 type AccessControl {
@@ -153,6 +172,25 @@ type AccessControl {
   allGroups: [Group]
   groupInfoByName(name: String!): GroupInfo
   endSystemInGroups(mac: String!): [GroupInfo]
+  allSwitches: [mapEntry_String_Switch]
+  # What an enforce would change on one NAC engine.
+  enforcePreviewByEngineIp(engineIp: String!): [String]
+  # What an enforce would change, for every NAC engine.
+  enforcePreviewForAllEngines: [mapEntry_String_String]
+}
+
+type mapEntry_String_Switch {
+  key: String
+  value: Switch
+}
+
+type Switch {
+  nacApplianceGroup: String
+}
+
+type mapEntry_String_String {
+  key: String
+  value: String
 }
 
 type EndSystemResult {

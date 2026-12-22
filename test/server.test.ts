@@ -75,6 +75,7 @@ describe("MCP server", () => {
       "search_api",
       "describe_type",
       "run_query",
+      "audit_devices",
     ]);
     expect(tools.every((t) => t.annotations?.readOnlyHint)).toBe(true);
     expect(tools[1]?.inputSchema).toMatchObject({

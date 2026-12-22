@@ -14,6 +14,8 @@ interface DeviceSpec {
   nickName?: string | null;
   onboarding?: string | null;
   up?: boolean;
+  location?: string;
+  contact?: string;
 }
 
 function device(spec: DeviceSpec, index: number) {
@@ -33,12 +35,18 @@ function device(spec: DeviceSpec, index: number) {
     firmware: spec.firmware,
     sitePath: spec.site ?? "/World/Test",
     sysUpTime: up ? 8_640_000 : 0,
+    chassisType: null as string | null,
+    outOfService: false,
+    sysContact: spec.contact ?? "",
+    sysLocation: spec.location ?? "",
+    policyDomain: null as string | null,
     deviceData: {
       serialNumber: `MOCK-${String(index + 1).padStart(5, "0")}`,
       family: spec.family,
       subFamily: spec.subFamily ?? "",
       vendor: spec.vendor ?? "Extreme",
       status: spec.onboarding ?? null,
+      enforceNeeded: false,
     },
   };
 }
@@ -48,6 +56,8 @@ const fabric = {
   subFamily: "Fabric Engine 5520",
   firmware: "9.4.0.0",
   site: "/World/Test/Fabric",
+  location: "Test HQ",
+  contact: "noc",
   onboarding: "ZTP+ Complete",
 };
 
@@ -132,3 +142,17 @@ export const EXECUTIONS = [
     ],
   },
 ];
+
+/** The settings of the fabric site: what `audit_devices` compares devices with. */
+export const SITES = [
+  {
+    location: "/World/Test/Fabric",
+    siteName: "Fabric",
+    sysContact: "noc",
+    sysLocation: "Test HQ",
+    policyDomain: null,
+    nacApplianceGroup: "Default",
+  },
+];
+
+DEVICES[0]!.deviceData.enforceNeeded = true;

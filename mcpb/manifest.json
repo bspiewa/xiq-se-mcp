@@ -108,6 +108,10 @@
     { "name": "describe_type", "description": "Show the fields of a GraphQL type." },
     { "name": "run_query", "description": "Run one read-only GraphQL query." },
     {
+      "name": "audit_devices",
+      "description": "Check device inventory data against sites and expected values."
+    },
+    {
       "name": "plan_change",
       "description": "Describe a change without making it (write mode only)."
     },

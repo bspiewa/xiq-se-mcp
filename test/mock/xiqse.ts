@@ -17,7 +17,7 @@ import { graphql, Kind, parse, visit } from "graphql";
 import { generate } from "selfsigned";
 import { parseSchema } from "../../src/schema/load.js";
 import { makeJwt } from "../helpers.js";
-import { CREDENTIAL, DEVICES, END_SYSTEMS, EXECUTIONS } from "./fixtures.js";
+import { CREDENTIAL, DEVICES, END_SYSTEMS, EXECUTIONS, SITES } from "./fixtures.js";
 
 export const MOCK_CLIENT_ID = "mock-client";
 export const MOCK_CLIENT_SECRET = "mock-secret";
@@ -137,6 +137,7 @@ function rootValue(devices: typeof DEVICES) {
     },
     network: {
       devices,
+      sites: SITES,
       device: ({ ip }: { ip?: string }) => devices.find((d) => d.ip === ip) ?? null,
       rediscoverDevices: ({ input }: { input: { devices: { ipAddress: string }[] } }) =>
         perDevice(input.devices.map((d) => d.ipAddress)),
@@ -223,6 +224,11 @@ function rootValue(devices: typeof DEVICES) {
       },
     },
     accessControl: {
+      allSwitches: devices
+        .filter((d) => d.ip !== "192.0.2.2")
+        .map((d) => ({ key: d.ip, value: { nacApplianceGroup: "Default" } })),
+      enforcePreviewForAllEngines: [{ key: "192.0.2.7", value: "No configuration changes." }],
+      enforcePreviewByEngineIp: () => ["No configuration changes."],
       endSystems: ({
         firstResult = 0,
         maxResults = 100,

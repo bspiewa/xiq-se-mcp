@@ -6,6 +6,15 @@ _"Where is this MAC address connected?"_
 
 > **Not affiliated with Extreme Networks.** Early version (0.2). Read-only unless you allow changes.
 
+## What you can ask
+
+- _"Audit the switches in site HQ"_ or _"Check these devices against my CSV list"_: `audit_devices` is a quick read-only
+  check of the XIQ-SE inventory that returns a list of inconsistencies. It does not look at running-config. Details in
+  [How it works](docs/HOW-IT-WORKS.md#device-audit).
+- _"Is anything waiting to be enforced on the NAC engines?"_
+
+Both only read.
+
 ## Install in Claude Desktop
 
 1. Download the `.mcpb` file from the [latest release](https://github.com/bspiewa/xiq-se-mcp/releases/latest). You do
@@ -34,6 +43,10 @@ tried yet.
 - **Read-only by default.** Changes need the _Allow changes_ switch, and each one is planned first and then needs your
   approval. A change to a Service Definition is only written to the XIQ-SE database: you push it to the switches yourself
   (_Configure Device_).
+- **It never deploys to your switches.** Even in write mode it only changes the XIQ-SE database. It does not enforce and does
+  not push configuration, so write mode alone cannot break the network. You deploy in the XIQ-SE GUI (_Configure Device_ →
+  _Enforce Preview_ shows what will change and lets you pick the parts). Some changes still act at once, e.g. end-system groups and
+  reauthentication in NAC, so read each plan.
 - **The assistant cannot write its own changes.** The only exception is the **DANGER ZONE** _custom mutations_ mode, off by
   default, supported only with Claude Code and not offered in the Claude Desktop form (see
   [How it works](docs/HOW-IT-WORKS.md)). Even there removals are refused and you approve each change.

@@ -47,5 +47,8 @@ export const SYNONYMS: Record<string, string> = {
   refresh: "rediscover read",
   preview: "enforce preview",
   push: "enforce",
+  enforced: "enforce preview",
+  pending: "enforce preview",
+  waiting: "enforce preview",
   policy: "domain",
 };

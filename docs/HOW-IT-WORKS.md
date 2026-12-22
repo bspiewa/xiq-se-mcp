@@ -27,7 +27,7 @@ flowchart LR
 
     subgraph server["xiq-se-mcp (Node.js, runs on your machine)"]
         direction TB
-        tools["Tools<br/>list_profiles · check_connection<br/>search_api · describe_type · run_query"]
+        tools["Tools<br/>list_profiles · check_connection<br/>search_api · describe_type · run_query<br/>audit_devices"]
         subgraph schema["Schema layer (per profile)"]
             direction TB
             store["Schema store<br/>parsed SDL + operation index<br/>(cached in memory)"]
@@ -93,11 +93,36 @@ write mode, and `plan_custom_mutation` only when some profile also has custom mu
 | `search_api`           | Finds NBI operations for a task described **in English**. Returns ranked queries and, separately, mutations, each with a query template. |
 | `describe_type`        | Shows the fields of a GraphQL type, enum or input.                                                                                       |
 | `run_query`            | Runs one read-only GraphQL query. Values go in `variables`. Refuses mutations, state-changing queries and secret fields.                 |
+| `audit_devices`        | Checks inventory data of all or filtered devices against their sites, each other and expected values. Read-only.                         |
 | `plan_change`          | Checks the current state and describes one change. Changes nothing and returns a one-time token.                                         |
 | `apply_change`         | Sends the planned change. The token is valid for 10 minutes, once, for the same profile.                                                 |
 | `plan_custom_mutation` | A mutation written by the assistant, checked and shown as a plan; applied with `apply_change`. Off by default.                           |
 
 Large results are cut to about 40 000 characters, and the cut is reported.
+
+## Device audit
+
+`audit_devices` is a quick read-only check of the XIQ-SE inventory. One call covers all devices or a filtered subset
+(site, location, device type, contact, IP addresses) and returns a list of inconsistencies. It changes nothing and does
+not look at running-config.
+
+On its own it reports:
+
+- devices that are down, in maintenance or out of service, without a site or without a name,
+- duplicate serial numbers and names,
+- different firmware within one device type,
+- location, contact, policy domain and NAC engine group that differ from the site settings (skipped when the site has no
+  value),
+- the "enforce needed" flag (without saying what differs).
+
+Against your own list (e.g. a CSV file) it checks whether each device is in XIQ-SE and has the expected site, name,
+firmware and NAC group. A list can also give the location, contact, policy domain, nickname and whether the device should
+be a NAC switch.
+
+It queries `network.devices`, `network.sites` and `accessControl.allSwitches`. The data comes from the XIQ-SE database, so
+firmware and status are from the last time XIQ-SE read the device, not live. The same could be assembled from several
+`run_query` calls, but here code does the comparisons, so results are repeatable. It is most useful for deployment
+acceptance or for checking an inventory against a list.
 
 ## Making changes
 

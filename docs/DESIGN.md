@@ -224,7 +224,8 @@ experiment only, with the maintainer's approval.
 ### Tools that exist (v0.2.0)
 
 The idea of the hybrid pattern holds: the model finds the operation in the schema with BM25 (`search_api`) and then runs
-it (`run_query`, or the plan/apply tools for changes). There are **no per-operation tools**. Registered tools:
+it (`run_query`, or the plan/apply tools for changes). There are **no per-operation tools**; `audit_devices` is
+curated because it joins several operations. Registered tools:
 
 | Tool                   | Needs                            | What it does                                                                                       |
 | ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -233,6 +234,7 @@ it (`run_query`, or the plan/apply tools for changes). There are **no per-operat
 | `search_api`           |                                  | BM25 + synonyms over the profile's own schema; ranked queries and mutations with a query template. |
 | `describe_type`        |                                  | Fields of a type, enum or input.                                                                   |
 | `run_query`            |                                  | One read-only query (allowlist, secret refusal and filter, size cap).                              |
+| `audit_devices`        |                                  | Inventory checks of all or filtered devices; optional expected values (see below).                 |
 | `plan_change`          | profile in write mode            | One change from the closed list below: reads the state, shows the plan, returns a one-time token.  |
 | `apply_change`         | profile in write mode            | Sends exactly what was planned (`destructiveHint`).                                                |
 | `plan_custom_mutation` | write mode + custom mutations on | A mutation written by the model, checked and shown; applied with `apply_change`.                   |
@@ -246,7 +248,7 @@ fully generic.
 
 These appeared in earlier drafts and **do not exist**. Whether they are needed depends on real use of the generic tools.
 
-- Read tools with logic of our own: `inventory_summary`, `list_devices`, `get_device`, `get_device_vlans`, `list_sites`,
+- Further read tools with logic of our own: `inventory_summary`, `list_devices`, `get_device`, `get_device_vlans`, `list_sites`,
   `export_inventory` (CSV/XLSX in the profile's `outputDir`), `find_end_system`, `list_end_system_groups`,
   `get_end_system_group` (roadmap step 6/7, parked). `run_query` covers them for now; results over 40 000 characters are
   cut and there is no export.
@@ -334,6 +336,28 @@ in the list. Two new changes: `remove_vlan_from_service_definition` and `add_vla
   the user approves it, with removal operations blocked. It changes the rule above that the model never writes a mutation,
   so its design goes here first.
 
+### No deploying to devices (maintainer's decision, 2026-12-22)
+
+**This server changes the XIQ-SE database. It never enforces: nothing it does is written to a switch, so even write mode cannot break the
+network by itself.** The administrator deploys in the XIQ-SE GUI.
+
+- **Why enforcing from here makes no sense:** the GUI's _Configure Device_ window has **Enforce Preview**. It shows the current and the target
+  state of the device and lets the administrator choose which parts of the configuration to deploy. NBI has nothing like it: `configureDevice`
+  and the `enforce*` flags send a change and answer `SUCCESS` for "accepted", with no preview, no choice of parts, and no reliable way to read
+  the result back. The model would deploy blind, and the person who approves a plan could not see what the switch will receive.
+- **Rule for the code:** no curated change in `plan_change` calls `configureDevice`, `configureDiscoveredDevice`, `readDevices`, `enforceDomain`,
+  `enforceAccessControlEngines` and the like. **Custom mutations mode refuses any operation whose name starts with `configure` or `enforce`**
+  (and the explicit denylist of §5), by name, so that operations added in other XIQ-SE versions are caught too.
+- **Policy (planned, not built):** policy domains may be created and changed in the database (existing domains too), but never enforced.
+  Warn in the plan that **saving a policy domain changes the behaviour of Fabric switches**, because they take the domain's configuration and
+  turn it into dynamic ACLs when NAC authenticates a user. Fabric switches are best kept out of Policy Manager. For **EXOS** switches Enforce
+  is what puts the change on the switch, so saving the domain alone does not change them; the administrator enforces it in the GUI.
+- **Facts from the maintainer (for later design):** LAGs in the GUI are static or LACP, MLT or SMLT (n x n). vIST is configured from the CLI
+  only; Site Engine has no menu for it. NNI is usually configured through Auto-Sense, and the Auto-Sense configuration can then be converted to
+  a configuration file. Good practice is to turn on IS-IS authentication.
+- **Direction:** things that do not deploy but make it easier to verify configuration and to change the database. The OneView workflows of the
+  ExtremeScripting repository are being reviewed.
+
 ### Custom mutations mode (built 2026-12-22, provisional)
 
 **DANGER ZONE; supported only with Claude Code (maintainer, 2026-12-22).** No switch in the Claude Desktop form, on purpose.
@@ -390,6 +414,41 @@ path; this mode covers what it does not, such as the Service Definition gap foun
 - **As built:** `src/changes/custom.ts` (`checkMutation`), tool `plan_custom_mutation` in `src/tools/change.ts`. Beyond the
   list above: every argument must be a variable, no aliases or directives, the mutation must select `status`, and `Json`
   variables are refused. `before` takes a query without variables, checked by the `run_query` guard.
+
+### Device audit and NAC preview (built 2026-12-22, maintainer's request)
+
+Read-only. `audit_devices` uses fixed queries in `src/inventory/data.ts`; a test runs each through the `run_query` guard,
+so they stay allowlisted and free of secret fields. Results are secret-filtered and size-capped.
+
+- **Filters**, like the GUI device tree: site (path or name, subsites included), location (`sysLocation`), device type
+  (`deviceDisplayFamily`), contact, IPs.
+- **Checks** (idea from Extreme's "Verify Governance" workflow, no code used): down / maintenance, no site, empty
+  `sysName`, duplicate serial number or `sysName`, mixed firmware within family + subfamily + chassis type (AP models that
+  XIQ-SE cannot tell apart can show up here), `sysLocation` / `sysContact` / policy domain / NAC switch / engine group
+  against the device's own site (only when the site has a value), `enforceNeeded`. `expected` rows (the model converts the
+  user's CSV) are matched by IP or serial; unmatched rows are reported.
+- **NAC Enforce Preview:** no tool. `accessControl.enforcePreviewForAllEngines` / `enforcePreviewByEngineIp` were already
+  allowlisted; synonyms ("enforced", "pending", "waiting") make `search_api` find them. On 26.11.10.77 both return one
+  text line per engine ("No configuration changes detected for engine …"); the format with pending changes has not been
+  seen.
+
+### No switch configuration comparison (maintainer's decision, 2026-12-22)
+
+A `compare_config` tool (site → database → device) was built and dropped before release: **the NBI has no equivalent of
+the GUI's Enforce Preview for switches** (`schema.idl` of 26.11.10.77: the only preview queries are for NAC engines;
+`configureDevice` has no dry run; `policy.verifyDomain` covers policy domains only and starts an operation). A comparison
+of our own could not see much of what the preview shows, so it was a dead end. Do not rebuild it without a new API.
+
+Lab findings worth keeping (26.11.10.77, 2026-12-22):
+
+- `device.deviceData` is XIQ-SE's configuration model; `deviceVlans` and `entityData` are what was read from the device.
+  They can differ (a VLAN present on the Fabric Engine switches was not in `deviceData.vlans`).
+- The device's VLAN to I-SID mapping is not in the NBI: `deviceData.fabricLocalL2ServiceData` is database data (it lacked
+  a pair that the switches carry), and `vlanServiceId` is -1. Check with `show vlan i-sid` on the switch. Device-side
+  IS-IS authentication type, VRFs and fabric settings are not exposed either.
+- Read from the device and usable: `entityData.allPorts` (`pvid`, `vlanList` entries like `10[name] Untagged`, `lagId`)
+  and `safeListOfIsisLinks`.
+- `enforceNeeded` was true on every switch, so it says little about what differs.
 
 ## 6. Companion XIQ-SE workflows (optional, later stage)
 

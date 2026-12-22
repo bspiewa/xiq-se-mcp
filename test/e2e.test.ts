@@ -182,4 +182,23 @@ describe("end to end against the fake XIQ-SE", () => {
       expect(log).not.toContain(secret);
     }
   });
+
+  it("audit_devices filters, summarises and pages", async () => {
+    const { isError, text, all } = await call("audit_devices", {
+      filter: { site: "Fabric" },
+      limit: 1,
+    });
+    expect(isError).toBe(false);
+    expect(text).toContain('"checked":2');
+    expect(text).toContain('"nextOffset":1');
+    expect(all).toContain("NAC switch vs site");
+    for (const secret of PLANTED_SECRETS) expect(all).not.toContain(secret);
+  });
+
+  it("search_api finds the NAC enforce preview from 'waiting to be enforced'", async () => {
+    const { text } = await call("search_api", {
+      query: "what changes are waiting to be enforced on NAC engines",
+    });
+    expect(text).toContain("accessControl.enforcePreviewForAllEngines");
+  });
 });

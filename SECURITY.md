@@ -22,7 +22,12 @@ Only the latest version gets fixes. Problems in XIQ-SE itself should go to Extre
 - **Device data is untrusted.** Names and descriptions read from the network may contain text aimed at the model.
 - **Custom mutations (DANGER ZONE, supported only with Claude Code)** (off by default, per profile) let the assistant write its own mutation. The server refuses removals,
   secrets and literal values, but checks only the form, not the effect: read the plan before you approve it.
-- **Service Definition changes** are written to the XIQ-SE database only; nothing reaches the switches until you push it.
+- **The server never deploys to switches.** Even in write mode it only changes the XIQ-SE database; it does not enforce, and it
+  does not call `configureDevice` or the `enforce*` operations (custom mutations mode refuses them by name). You deploy in the XIQ-SE
+  GUI, where _Enforce Preview_ shows the current and the target state and lets you choose what to deploy. Write mode can still change
+  what XIQ-SE will deploy next time, and some changes act at once (end-system groups and reauthentication in NAC), so read each plan.
+  Policy domains: the same rule (no enforce). Saving a policy domain changes the behaviour of Fabric switches, because they turn it into
+  dynamic ACLs when NAC authenticates a user; for EXOS switches only your own Enforce changes the switch.
 - **Changes** are possible only in profiles with write mode. Read the plan in the chat before you approve
   `apply_change`: the permission prompt shows only a token.
 - **The audit log** (`~/.xiq-se-mcp/audit-<profile>.jsonl`) holds queries and their variables, which can include
