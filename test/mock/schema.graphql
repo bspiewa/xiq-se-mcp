@@ -337,5 +337,8 @@ input VlanConfigInput {
 enum ListMutationTypeInput {
   ADD
   REMOVE
+  REMOVE_ALL
+  REPLACE
+  REPLACE_ALL
   UPDATE
 }

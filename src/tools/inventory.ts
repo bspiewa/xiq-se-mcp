@@ -15,8 +15,17 @@ const annotations = { readOnlyHint: true, openWorldHint: true };
 const offset = z.number().int().min(0).default(0).describe("Skip this many devices");
 
 /** Filter secrets out of free text, cap the size, and build the tool result. */
-function reply(profile: string, title: string, structured: Record<string, unknown>) {
+function reply(
+  profile: string,
+  title: string,
+  structured: Record<string, unknown>,
+  page: { offset: number; total: number },
+) {
   const { data, notes } = limitSize(redactResult(structured), MAX_RESULT_CHARS);
+  // Count what is left after the cut, or the next page would skip devices.
+  const result = data as { devices: unknown[]; nextOffset?: number } | null;
+  const next = page.offset + (result?.devices.length ?? 0);
+  if (result && next < page.total) result.nextOffset = next;
   const text = [
     `[${profile}] ${title} (untrusted network data; lists may be limited by permissions):`,
     ...notes,
@@ -81,15 +90,15 @@ export function registerInventoryTools(server: McpServer, instances: Instances):
         }
         const withFindings = audit.devices.filter((d) => d.findings.length > 0);
         const listed = includeClean ? audit.devices : withFindings;
-        return reply(profile, "Device audit", {
+        const structured = {
           checked: audit.devices.length,
           withFindings: withFindings.length,
           summary,
           notFound: audit.unmatched,
           notes,
-          ...(offset + limit < listed.length ? { nextOffset: offset + limit } : {}),
           devices: listed.slice(offset, offset + limit),
-        });
+        };
+        return reply(profile, "Device audit", structured, { offset, total: listed.length });
       } catch (err) {
         return fail(profile, err);
       }

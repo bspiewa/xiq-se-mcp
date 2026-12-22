@@ -523,9 +523,39 @@ describe("plan_custom_mutation", () => {
     expect(planned.text).toContain("No state before");
   });
 
-  it.each([
+  /** A tuple type: like `tuple[str, str, dict, str]` in Python. */
+  type Refusal = [name: string, mutation: string, variables: object, message: string];
+
+  it.each<Refusal>([
     ["a removal in the variables", addVlan, vlanInput("REMOVE"), "removes or replaces"],
     ["a whole-list replace", addVlan, vlanInput("REPLACE_ALL"), "removes or replaces"],
+    ...["REMOVE", "REMOVE_ALL", "REPLACE", "REPLACE_ALL"].map((value): Refusal => {
+      // A default in the declaration is sent to XIQ-SE although no variable carries it.
+      const mutation = addVlan.replace(
+        "ServiceDefinitionMutationInput!",
+        `ServiceDefinitionMutationInput = {definitionId: 7, serviceApplicationConfig: ` +
+          `{mutationType: UPDATE, applications: [{id: 72, vlanConfig: {mutationType: ${value}, ` +
+          `vlans: [{vid: 10}]}}]}}`,
+      );
+      return [`${value} as a variable default`, mutation, {}, "default value"];
+    }),
+    ...["removeVlans", "deleteVlans"].map((key): Refusal => [
+      `a ${key} list`,
+      addVlan,
+      { input: { ...vlanInput("ADD").input, [key]: [10] } },
+      "removes or replaces",
+    ]),
+    ...Object.entries({
+      removeFromOtherGroups: true,
+      removeServices: [{ id: 1 }],
+      removeRules: [{ id: 1 }],
+    }).map(([key, value]): Refusal => [
+      `${key} in the variables`,
+      addVlan,
+      { input: { ...vlanInput("ADD").input, [key]: value } },
+      "removes or replaces",
+    ]),
+    ["the value RESET_ADD", addVlan, vlanInput("RESET_ADD"), "removes or replaces"],
     [
       "a delete operation",
       'mutation { network { deleteDevices(ips: ["192.0.2.1"]) } }',

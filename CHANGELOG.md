@@ -6,6 +6,9 @@
   expected values.
 - The server never deploys to switches: custom mutations mode also refuses operations whose names start with `configure`
   or `enforce`.
+- Custom mutations also refuse default values in variable declarations (they could carry a removal past the checks) and
+  non-empty fields named `remove…` or `delete…`, and the value `RESET_ADD`.
+- `audit_devices` paging no longer skips devices when a long page is cut to fit the answer.
 - `search_api` finds the NAC Enforce Preview queries from words such as "waiting" or "pending".
 - Service Definition changes in `plan_change`: add or remove a VLAN, `add_service_definition_rows` (creates definitions,
   applications, VLANs and L2 services from rows, in steps), `remove_l2_service_from_service_definition`. Removing a VLAN

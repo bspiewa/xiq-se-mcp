@@ -154,7 +154,7 @@ you read it in the plan and approve it with `apply_change`. The server checks on
 instance's schema and that it:
 
 - is one mutation, with every value passed as a variable;
-- removes nothing: names such as `delete…` or `remove…`, and values such as `REMOVE`, `REPLACE` or `CLEAR`, are refused;
+- removes nothing: names such as `delete…` or `remove…`, and values such as `REMOVE`, `REPLACE`, `RESET_ADD` or `CLEAR`, are refused;
 - touches no secret field and sends no free-form `Json` value.
 
 It **cannot** tell what the mutation does in your network, so read the plan. `--custom-mutations off` or `--mode read-only`

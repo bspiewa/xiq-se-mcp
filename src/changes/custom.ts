@@ -50,8 +50,18 @@ const DEPLOY_NAME = /^(configure|enforce)/i;
 /**
  * List-mutation values that remove entries. `REPLACE` and `REPLACE_ALL` can drop
  * entries without naming them, so they are refused too (decision 2026-12-22).
+ * The same goes for `RESET_ADD`, which drops the matching entries before it adds.
  */
-const DESTRUCTIVE_VALUE = /^(REMOVE|DELETE|REPLACE|CLEAR|DISCARD|DESTROY)(_[A-Z_]+)?$/;
+const DESTRUCTIVE_VALUE = /^(REMOVE|DELETE|REPLACE|RESET|CLEAR|DISCARD|DESTROY)(_[A-Z_]+)?$/;
+
+/** Input fields named like this remove entries, whatever their values are. */
+const DESTRUCTIVE_KEY = /^(remove|delete)/i;
+
+/** Python's "falsy": nothing is asked for by `false`, `[]`, `{}`, "" or null. */
+function isEmpty(value: unknown): boolean {
+  if (value === null || value === undefined || value === false || value === "") return true;
+  return typeof value === "object" && Object.keys(value).length === 0;
+}
 
 export interface CheckedMutation {
   /** Where the result is in the response: `["network", "updateServiceDefinition"]`. */
@@ -96,6 +106,9 @@ function checkValues(value: unknown, key: string, problems: Set<string>): void {
   } else if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
       if (isSecretName(k)) problems.add(`the variable field "${k}" looks like a secret`);
+      if (DESTRUCTIVE_KEY.test(k) && !isEmpty(v)) {
+        problems.add(`the variable field "${k}" removes or replaces entries`);
+      }
       checkValues(v, k, problems);
     }
   }
@@ -182,6 +195,10 @@ export function checkMutation(
 
   const seen = new Set<string>();
   for (const declared of operation.variableDefinitions ?? []) {
+    // A default is a value inside the document: XIQ-SE would use it, and no check below sees it.
+    if (declared.defaultValue) {
+      problems.add(`$${declared.variable.name.value} has a default value; pass it in variables`);
+    }
     const type = typeFromAST(schema, declared.type as never) as GraphQLInputType | undefined;
     if (type) checkInputType(getNamedType(type), seen, problems);
   }

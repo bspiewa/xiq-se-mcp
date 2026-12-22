@@ -41,7 +41,10 @@ function source(label: string, port: number, clientSecret = MOCK_CLIENT_SECRET) 
 beforeAll(async () => {
   [mock, big] = await Promise.all([
     startMockXiqse(),
-    startMockXiqse({ devices: manyDevices(600) }),
+    // A long sysLocation makes every audit finding big, so a page of 200 does not fit.
+    startMockXiqse({
+      devices: manyDevices(600).map((d) => ({ ...d, sysLocation: "rack ".repeat(40) })),
+    }),
   ]);
   const sources = new Map([
     ["mock", source("mock", mock.port)],
@@ -193,6 +196,25 @@ describe("end to end against the fake XIQ-SE", () => {
     expect(text).toContain('"nextOffset":1');
     expect(all).toContain("NAC switch vs site");
     for (const secret of PLANTED_SECRETS) expect(all).not.toContain(secret);
+  });
+
+  it("audit_devices skips no device when a page is cut to fit", async () => {
+    const seen: string[] = [];
+    let offset: number | undefined = 0;
+    let cut = false;
+    while (offset !== undefined) {
+      const result = await client.callTool({
+        name: "audit_devices",
+        arguments: { profile: "big", includeClean: true, limit: 200, offset },
+      });
+      const page = result.structuredContent as { devices: { ip: string }[]; nextOffset?: number };
+      seen.push(...page.devices.map((d) => d.ip));
+      cut ||= page.devices.length < 200;
+      offset = page.nextOffset;
+    }
+    expect(cut).toBe(true);
+    expect(seen).toHaveLength(600);
+    expect(new Set(seen).size).toBe(new Set(manyDevices(600).map((d) => d.ip)).size);
   });
 
   it("search_api finds the NAC enforce preview from 'waiting to be enforced'", async () => {

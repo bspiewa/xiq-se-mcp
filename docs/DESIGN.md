@@ -375,10 +375,10 @@ path; this mode covers what it does not, such as the Service Definition gap foun
   (nothing is rebuilt), once, for the same profile. `apply_change` re-checks the switch.
 - **What the server checks** (it can check the form, not the effect on the network):
   - parse and validate against the profile's own schema; exactly one operation, a mutation, no aliases or fragments, one
-    root field; variables only (never values inside the document);
+    root field; variables only (never values inside the document, including defaults in variable declarations);
   - **block removal.** Refuse a root field whose name starts with `delete`, `remove`, `destroy`, `stop`, `reset`, `revoke`,
-    `purge`, `reload`, `clear`, `cancel` or `close`; refuse the values `REMOVE`, `REMOVE_ALL`, `REPLACE`, `REPLACE_ALL`, `DELETE`, `CLEAR` and the like anywhere in the variables
-    (`updateServiceDefinition` with `REMOVE` is a removal in disguise); refuse a variable of a `Json` or free-form string type
+    `purge`, `reload`, `clear`, `cancel` or `close`; refuse the values `REMOVE`, `REMOVE_ALL`, `REPLACE`, `REPLACE_ALL`, `RESET_ADD`, `DELETE`, `CLEAR` and the like anywhere in the variables
+    (`updateServiceDefinition` with `REMOVE` is a removal in disguise); refuse fields named `remove…` or `delete…` with a non-empty value; refuse a variable of a `Json` or free-form string type
     where the schema cannot tell what it does. Removal stays possible only through a curated change, which has a plan of its
     own that shows what is removed;
   - refuse secret fields in the selection and in the variables (the same filter as `run_query`, §5), and filter the result;
