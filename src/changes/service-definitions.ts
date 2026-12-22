@@ -1,0 +1,400 @@
+/**
+ * Adding Service Definitions from a list of rows (definition, application, VLAN, L2 service).
+ *
+ * XIQ-SE learns the id of a new definition or application only after creating it, so this
+ * cannot be one mutation: the plan lists the steps, and `apply_change` runs them in order
+ * and stops at the first failure. Nothing is ever removed, and entries that already match
+ * are skipped, so planning again after a failure continues where it stopped.
+ */
+import { z } from "zod";
+import type { NbiClient } from "../nbi/client.js";
+import { ChangeRefused } from "./actions.js";
+
+const name = z.string().trim().min(1).max(255);
+
+export const rowSchema = z.strictObject({
+  definition: name.describe("Name of the Service Definition (created if missing)"),
+  application: name.describe("Name of the service application (created if missing)"),
+  vid: z.number().int().min(1).max(4094).describe("VLAN ID"),
+  vlanName: name.describe("Name of the VLAN"),
+  isid: z.number().int().min(1).max(16_777_215).describe("I-SID of the L2 service"),
+  serviceName: name.describe("Name of the L2 service"),
+});
+
+export type Row = z.infer<typeof rowSchema>;
+
+export const MAX_ROWS = 100;
+
+type Id = number | string;
+
+type Step =
+  | { kind: "create_definition"; definition: string }
+  | { kind: "add_application"; definition: string; application: string }
+  | {
+      kind: "vlan";
+      mode: "ADD" | "UPDATE";
+      definition: string;
+      application: string;
+      vid: number;
+      name: string;
+    }
+  | {
+      kind: "l2";
+      mode: "ADD" | "UPDATE";
+      definition: string;
+      application: string;
+      isid: number;
+      name: string;
+      vid: number;
+      /** Database id of the existing service, for UPDATE. */
+      dbId?: Id;
+    };
+
+const QUERY =
+  "query PlanServiceRows { network { allServiceDefinitions { definitionId definitionName " +
+  "serviceApplicationConfig { dbId name serviceVlanData { vlanId name } " +
+  "fabricLocalL2ServiceData { dbId name vlanId isid } } } } }";
+
+interface State {
+  network: {
+    allServiceDefinitions:
+      | ({
+          definitionId: Id | null;
+          definitionName: string | null;
+          serviceApplicationConfig:
+            | ({
+                dbId: Id | null;
+                name: string | null;
+                serviceVlanData: ({ vlanId: number | null; name: string | null } | null)[] | null;
+                fabricLocalL2ServiceData:
+                  | ({
+                      dbId: Id | null;
+                      name: string | null;
+                      vlanId: number | null;
+                      isid: number | null;
+                    } | null)[]
+                  | null;
+              } | null)[]
+            | null;
+        } | null)[]
+      | null;
+  };
+}
+
+type Definition = NonNullable<NonNullable<State["network"]["allServiceDefinitions"]>[number]>;
+type Application = NonNullable<NonNullable<Definition["serviceApplicationConfig"]>[number]>;
+
+async function readDefinitions(client: NbiClient): Promise<Definition[]> {
+  const data = await client.query<State>(QUERY);
+  return (data.network.allServiceDefinitions ?? []).filter((d) => d !== null);
+}
+
+function findDefinition(definitions: Definition[], wanted: string): Definition | undefined {
+  const found = definitions.filter((d) => d.definitionName === wanted);
+  if (found.length > 1)
+    throw new ChangeRefused(`More than one Service Definition is named "${wanted}".`);
+  return found[0];
+}
+
+function applicationsOf(definition: Definition | undefined): Application[] {
+  return (definition?.serviceApplicationConfig ?? []).filter((a) => a !== null);
+}
+
+function describe(step: Step): string {
+  switch (step.kind) {
+    case "create_definition":
+      return `Create Service Definition "${step.definition}".`;
+    case "add_application":
+      return `Add service application "${step.application}" to "${step.definition}".`;
+    case "vlan":
+      return `${step.mode === "ADD" ? "Add" : "Rename"} VLAN ${step.vid} as "${step.name}" in "${step.definition}" / "${step.application}".`;
+    case "l2":
+      return `${step.mode === "ADD" ? "Add" : "Update"} L2 service "${step.name}" (I-SID ${step.isid}, VLAN ${step.vid}) in "${step.definition}" / "${step.application}".`;
+  }
+}
+
+/** Compare the rows with the instance and list what has to be done. Changes nothing. */
+export async function planRows(client: NbiClient, rows: Row[]) {
+  const definitions = await readDefinitions(client);
+  const warnings: string[] = [];
+  const vlanSteps: Step[] = [];
+  const l2Steps: Step[] = [];
+  const structure: Step[] = [];
+  let skipped = 0;
+
+  // The same VLAN or I-SID twice in one application must agree, or the result depends on the order.
+  const seenVlan = new Map<string, string>();
+  const seenIsid = new Map<string, string>();
+  const createdDefinitions = new Set<string>();
+  const createdApplications = new Set<string>();
+
+  for (const row of rows) {
+    const where = `${row.definition}\u0000${row.application}`;
+    const vlanKey = `${where}\u0000${row.vid}`;
+    const isidKey = `${where}\u0000${row.isid}`;
+    const vlanLabel = `${row.vid}:${row.vlanName}`;
+    const isidLabel = `${row.vid}:${row.serviceName}`;
+    const earlierVlan = seenVlan.get(vlanKey);
+    const earlierIsid = seenIsid.get(isidKey);
+    if (earlierVlan !== undefined && earlierVlan !== vlanLabel) {
+      throw new ChangeRefused(
+        `VLAN ${row.vid} is given two different names for "${row.application}".`,
+      );
+    }
+    if (earlierIsid !== undefined && earlierIsid !== isidLabel) {
+      throw new ChangeRefused(
+        `I-SID ${row.isid} is given two different services for "${row.application}".`,
+      );
+    }
+    seenVlan.set(vlanKey, vlanLabel);
+    seenIsid.set(isidKey, isidLabel);
+
+    const definition = findDefinition(definitions, row.definition);
+    if (!definition && !createdDefinitions.has(row.definition)) {
+      createdDefinitions.add(row.definition);
+      structure.push({ kind: "create_definition", definition: row.definition });
+    }
+    const application = applicationsOf(definition).find((a) => a.name === row.application);
+    const appKey = `${row.definition}\u0000${row.application}`;
+    if (!application && !createdApplications.has(appKey)) {
+      createdApplications.add(appKey);
+      structure.push({
+        kind: "add_application",
+        definition: row.definition,
+        application: row.application,
+      });
+    }
+
+    const vlans = (application?.serviceVlanData ?? []).filter((v) => v !== null);
+    const vlan = vlans.find((v) => v.vlanId === row.vid);
+    const common = { definition: row.definition, application: row.application };
+    if (!vlan) {
+      if (
+        !vlanSteps.some(
+          (s) =>
+            s.kind === "vlan" &&
+            s.vid === row.vid &&
+            s.application === row.application &&
+            s.definition === row.definition,
+        )
+      ) {
+        vlanSteps.push({ kind: "vlan", mode: "ADD", ...common, vid: row.vid, name: row.vlanName });
+      }
+    } else if (vlan.name !== row.vlanName) {
+      vlanSteps.push({ kind: "vlan", mode: "UPDATE", ...common, vid: row.vid, name: row.vlanName });
+      warnings.push(`VLAN ${row.vid} is named "${vlan.name}" now and will be renamed.`);
+    } else {
+      skipped += 1;
+    }
+
+    const services = (application?.fabricLocalL2ServiceData ?? []).filter((l) => l !== null);
+    const service = services.find((l) => l.isid === row.isid);
+    if (!service) {
+      if (
+        !l2Steps.some(
+          (s) =>
+            s.kind === "l2" &&
+            s.isid === row.isid &&
+            s.application === row.application &&
+            s.definition === row.definition,
+        )
+      ) {
+        l2Steps.push({
+          kind: "l2",
+          mode: "ADD",
+          ...common,
+          isid: row.isid,
+          name: row.serviceName,
+          vid: row.vid,
+        });
+      }
+    } else if (service.name !== row.serviceName || service.vlanId !== row.vid) {
+      if (service.dbId === null) {
+        throw new ChangeRefused(
+          `L2 service with I-SID ${row.isid} has no id, so it cannot be updated.`,
+        );
+      }
+      l2Steps.push({
+        kind: "l2",
+        mode: "UPDATE",
+        ...common,
+        isid: row.isid,
+        name: row.serviceName,
+        vid: row.vid,
+        dbId: service.dbId,
+      });
+      warnings.push(
+        `I-SID ${row.isid} is "${service.name}" on VLAN ${service.vlanId} now and will change.`,
+      );
+    } else {
+      skipped += 1;
+    }
+  }
+
+  // Structure first (ids come from it), then all VLANs, then the L2 services that use them.
+  const all = [...structure, ...vlanSteps, ...l2Steps];
+  const steps = all.filter(
+    (s, i) => all.findIndex((o) => JSON.stringify(o) === JSON.stringify(s)) === i,
+  );
+  if (steps.length === 0) {
+    throw new ChangeRefused("Everything in the rows already exists; there is nothing to change.");
+  }
+  return { steps, skipped, warnings, descriptions: steps.map(describe) };
+}
+
+const CREATE =
+  "mutation CreateServiceDefinition($input: ServiceDefinitionMutationInput!) { network { createServiceDefinition(input: $input) { status message } } }";
+const UPDATE =
+  "mutation UpdateServiceDefinition($input: ServiceDefinitionMutationInput!) { network { updateServiceDefinition(input: $input) { status message } } }";
+
+interface Output {
+  status?: string | null;
+  message?: string | null;
+}
+
+/** Run the steps in order; stop at the first one that fails. */
+export async function runSteps(client: NbiClient, steps: Step[]) {
+  const ids = new Map<string, { definitionId: Id; applicationId?: Id }>();
+  const results: { step: string; status: string; message: string | null }[] = [];
+
+  /** Ids are read after each creation, never guessed. */
+  const lookup = async (definition: string, application?: string) => {
+    const key = `${definition}\u0000${application ?? ""}`;
+    const cached = ids.get(key);
+    if (cached) return cached;
+    const found = findDefinition(await readDefinitions(client), definition);
+    if (found?.definitionId == null)
+      throw new Error(`Service Definition "${definition}" was not found after creating it.`);
+    const entry: { definitionId: Id; applicationId?: Id } = { definitionId: found.definitionId };
+    if (application !== undefined) {
+      const app = applicationsOf(found).find((a) => a.name === application);
+      if (app?.dbId == null)
+        throw new Error(`Service application "${application}" was not found after adding it.`);
+      entry.applicationId = app.dbId;
+    }
+    ids.set(key, entry);
+    return entry;
+  };
+
+  const send = async (
+    document: string,
+    input: unknown,
+    path: "createServiceDefinition" | "updateServiceDefinition",
+  ) => {
+    const data = await client.query<{ network: Record<string, Output | null> }>(document, {
+      input,
+    });
+    return data.network[path] ?? { status: "no result", message: null };
+  };
+
+  /** The id of an L2 service changes when its VLAN is renamed (seen on 26.11), so read it again. */
+  const currentServiceId = async (step: Step & { kind: "l2" }) => {
+    const found = findDefinition(await readDefinitions(client), step.definition);
+    const app = applicationsOf(found).find((a) => a.name === step.application);
+    const service = (app?.fabricLocalL2ServiceData ?? []).find((l) => l?.isid === step.isid);
+    return service?.dbId ?? step.dbId;
+  };
+
+  for (const step of steps) {
+    let output: Output;
+    try {
+      switch (step.kind) {
+        case "create_definition":
+          output = await send(
+            CREATE,
+            { definitionName: step.definition },
+            "createServiceDefinition",
+          );
+          break;
+        case "add_application": {
+          const { definitionId } = await lookup(step.definition);
+          output = await send(
+            UPDATE,
+            {
+              definitionId,
+              serviceApplicationConfig: {
+                mutationType: "ADD",
+                applications: [{ name: step.application }],
+              },
+            },
+            "updateServiceDefinition",
+          );
+          break;
+        }
+        case "vlan": {
+          const { definitionId, applicationId } = await lookup(step.definition, step.application);
+          output = await send(
+            UPDATE,
+            {
+              definitionId,
+              serviceApplicationConfig: {
+                mutationType: "UPDATE",
+                applications: [
+                  {
+                    id: applicationId,
+                    vlanConfig: {
+                      mutationType: step.mode,
+                      vlans: [{ vid: step.vid, name: step.name, vrfId: -1 }],
+                    },
+                  },
+                ],
+              },
+            },
+            "updateServiceDefinition",
+          );
+          break;
+        }
+        case "l2": {
+          const { definitionId, applicationId } = await lookup(step.definition, step.application);
+          output = await send(
+            UPDATE,
+            {
+              definitionId,
+              serviceApplicationConfig: {
+                mutationType: "UPDATE",
+                applications: [
+                  {
+                    id: applicationId,
+                    l2ServiceConfig: {
+                      mutationType: step.mode,
+                      l2Services: [
+                        {
+                          name: step.name,
+                          vlanId: step.vid,
+                          isId: step.isid,
+                          ...(step.mode === "UPDATE" ? { id: await currentServiceId(step) } : {}),
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            "updateServiceDefinition",
+          );
+          break;
+        }
+      }
+    } catch (err) {
+      // E.g. a timeout: the step may or may not have happened.
+      output = { status: "UNKNOWN", message: (err as Error).message };
+    }
+    results.push({
+      step: describe(step),
+      status: output.status ?? "no result",
+      message: output.message ?? null,
+    });
+    if (output.status !== "SUCCESS") {
+      const done = results.length - 1;
+      return {
+        status: done === 0 ? "ERROR" : "MIXED_RESULTS",
+        message:
+          `Step ${results.length} of ${steps.length} failed (${output.status}: ${output.message ?? ""}). ` +
+          `${done} step(s) before it were applied and the rest were not run. ` +
+          "Plan the same rows again: entries that exist are skipped.",
+        results,
+      };
+    }
+  }
+  return { status: "SUCCESS", message: `${steps.length} step(s) applied.`, results };
+}

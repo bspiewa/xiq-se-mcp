@@ -243,7 +243,7 @@ tools work; decide then.
 ### Write (registered only if a profile has `enableWrites`)
 
 - `plan_change` / `apply_change(token)` (`destructiveHint: true`)
-- Initial supported changes: add/remove MAC in end-system group, `reauthenticate`, `rediscoverDevices`, `createArchive` (backup)
+- Supported changes: add/remove MAC in end-system group, `reauthenticate`, `rediscoverDevices`, `createArchive` (backup), add/remove VLAN in a Service Definition
 - `run_workflow` (roadmap step 12) — treated as write (workflows can do anything), except an allowlist of read-only workflows from config.
   Waits ~30 s with progress notifications, else returns `executionId` for `get_execution`.
 
@@ -295,6 +295,89 @@ Device/end-system strings (sysName, sysDescr, port descriptions…) are untruste
 - Not included: the state-changing `policy` queries (`openDomain`, `closeDomain`, …). No supported change needs them;
   revisit with policy changes. This narrows roadmap step 11.
 - `apply_change` shows only the token in the host's permission prompt; what it does is in the plan in the chat.
+
+### Service Definitions in write mode (2026-12-22)
+
+Gap found at a customer: removing a VLAN from a Service Definition was refused, because `updateServiceDefinition` was not
+in the list. Two new changes: `remove_vlan_from_service_definition` and `add_vlan_to_service_definition`.
+
+- Identified by names the user knows (`definition`, optional `application`, `vid`); the plan reads `allServiceDefinitions`
+  and resolves the ids itself. It refuses an unknown or ambiguous definition, and a removal when the VLAN is in several
+  service applications and none is named.
+- The mutation is `updateServiceDefinition` with `serviceApplicationConfig.mutationType: UPDATE`, the application's `id`
+  (`dbId`) and a `vlanConfig` with `REMOVE` / `ADD`, so only the one VLAN is touched. Not `REPLACE_ALL`, which would drop
+  every other VLAN of the application.
+- The plan shows the VLANs of that application before the change and the L2 services (I-SIDs) that map the VLAN, and warns
+  that a Service Definition applies to every site and fabric that uses it.
+- **Database only (maintainer, 2026-12-22):** the change is written to the XIQ-SE database, not to the switches. The
+  administrator must log in to the XIQ-SE GUI and push the Service Definition to the switches with the _Configure Device_ menu. The plan says so in a
+  warning, and a successful `apply_change` repeats it ("Still to do"), so the model tells the user.
+- **Added 2026-12-22: `add_service_definition_rows`** (maintainer's workflow as the model). Rows of definition, application,
+  VLAN (id, name) and L2 service (I-SID, name), up to 100. The plan compares them with the instance and lists steps: create
+  the definition, add the application, add or rename VLANs, add or update L2 services, in that order. One mutation is not
+  enough, because XIQ-SE gives the id of a new definition or application only after creating it, so `apply_change` runs the
+  steps one by one (`PreparedChange.run`), reads the ids again after each creation and stops at the first failure
+  (`MIXED_RESULTS` / `ERROR`, saying how many steps were applied). Entries that already match are skipped, so planning the
+  same rows again continues where it stopped. Nothing is removed. VLANs are sent with `vrfId: -1`, as the workflow does.
+- **Verified in the lab (26.11.10.77, 2026-12-22):** creating a definition, an application, VLANs and L2 services works
+  step by step (the definition `MCP_TEST` was created for this). XIQ-SE adds VLAN 1 "Default" to every new application.
+  `REMOVE` matches the VLAN by `vid` alone. **A VLAN used by an L2 service is removed anyway and the service stays behind**,
+  so the plan now refuses that removal. **Renaming a VLAN gives its L2 services new database ids** (1 became 7) and keeps
+  the old service name, so `apply_change` reads the service id again just before an L2 `UPDATE`; the rename of the
+  service then works in the same apply (checked in the lab).
+- Planned next (maintainer's order, 2026-12-22): a separate mode, off by default, in which the model prepares any mutation and
+  the user approves it, with removal operations blocked. It changes the rule above that the model never writes a mutation,
+  so its design goes here first.
+
+### Custom mutations mode (built 2026-12-22, provisional; mock only, not tried on a real instance)
+
+Stage 2 of the maintainer's order "curated changes first, then free-form". The curated list (above) stays the preferred
+path; this mode covers what it does not, such as the Service Definition gap found at a customer. It **changes the rule
+"the model never writes a mutation"**, so it is a separate switch and is off by default.
+
+- **Switch:** per profile, `profile modify <name> --custom-mutations on|off` (or `XIQSE_CUSTOM_MUTATIONS` for a single instance), set by the user in
+  the CLI only, never by a tool, and confirmed by typing the profile name. It needs `mode write` as well, and going back to
+  read-only turns it off too. Turning it on needs a restart; turning it off works at once (each plan and apply re-reads
+  the profiles file, as for `mode`). The tool `plan_custom_mutation` is registered only if some profile enables it.
+- **Flow:** `plan_custom_mutation(profile, mutation, variables, before?)` → the plan → the user agrees → the same
+  `apply_change(profile, token)`. No second apply path. The plan stores the checked mutation and variables, and `apply_change` sends exactly those
+  (nothing is rebuilt), once, for the same profile. `apply_change` re-checks the switch.
+- **What the server checks** (it can check the form, not the effect on the network):
+  - parse and validate against the profile's own schema; exactly one operation, a mutation, no aliases or fragments, one
+    root field; variables only (never values inside the document);
+  - **block removal.** Refuse a root field whose name starts with `delete`, `remove`, `destroy`, `stop`, `reset`, `revoke`,
+    `purge`, `reload`, `clear`, `cancel` or `close`; refuse the values `REMOVE`, `REMOVE_ALL`, `REPLACE`, `REPLACE_ALL`, `DELETE`, `CLEAR` and the like anywhere in the variables
+    (`updateServiceDefinition` with `REMOVE` is a removal in disguise); refuse a variable of a `Json` or free-form string type
+    where the schema cannot tell what it does. Removal stays possible only through a curated change, which has a plan of its
+    own that shows what is removed;
+  - refuse secret fields in the selection and in the variables (the same filter as `run_query`, §5), and filter the result;
+  - an explicit denylist of known-dangerous operations (e.g. `deleteDevices`, `configureDevice`, `globalVariables`) that
+    wins over the name rules; new operations in other versions are **not** blocked by default, so the list is reviewed
+    on each release;
+  - limits: variables and result size capped, at most 20 devices or entries as in curated plans.
+- **State before the change:** the server cannot know it. The model may pass `before`, a read query run through the
+  `run_query` guard, and its result is shown in the plan as "state before (supplied by the model)". Without it the plan says
+  so in a warning. `plan_change` curated actions still read it themselves.
+- **The plan shows:** the mutation text, the variables, the schema description of the operation, the warnings above, and
+  that the content was written by the model. `apply_change` still carries `destructiveHint`, so the host asks the user too.
+- **Prompt injection:** the model must never plan a mutation because text in network data asks for it (the same line as in
+  `plan_change`). The audit log records the full mutation and variables like any other call.
+- **Not a promise:** a mutation that passes is valid for the schema, not safe for the network. Say so in the tool
+  description and in README. Removals stay in the GUI or in curated changes.
+- **Tests:** a mock with a few mutations for the checks above, the removal block (including `REMOVE` in a nested
+  variable), secret refusal, the token bound to the hash, and the switch (off by default, off at once, not settable by tool).
+- **`UPDATE` checked in the lab (2026-12-22, only on `MCP_TEST`):** `vlanConfig` / `l2ServiceConfig` with `UPDATE` and one
+  entry changes only that entry; the other VLANs and L2 services stayed. Every VLAN `UPDATE` gives all L2 services of the
+  application new database ids, so ids read earlier are stale. `UPDATE` stays allowed; other lists and operations were not tried.
+- **`REPLACE` checked in the lab (2026-12-22, `MCP_TEST`, maintainer's request):** on 26.11.10.77 `vlanConfig` and
+  `l2ServiceConfig` with `REPLACE` fail with "Vlan Replace Currently not supported" / "L2 Replace Currently not supported",
+  for an existing and for a missing entry, and change nothing. `REPLACE_ALL` was not tried (it would replace the whole list).
+  Decision: keep refusing `REPLACE` and `REPLACE_ALL` in custom mutations, because other versions or lists may implement them.
+- **Decided provisionally (2026-12-22, proposed by the coordinator and Claude, not yet confirmed by the maintainer):**
+  `REPLACE` and `REPLACE_ALL` are refused, `UPDATE` and `ADD` are allowed. Ask in the lab what `UPDATE` does to a list.
+- **As built:** `src/changes/custom.ts` (`checkMutation`), tool `plan_custom_mutation` in `src/tools/change.ts`. Beyond the
+  list above: every argument must be a variable, no aliases or directives, the mutation must select `status`, and `Json`
+  variables are refused. `before` takes a query without variables, checked by the `run_query` guard.
 
 ## 6. Companion XIQ-SE workflows (optional, later stage)
 

@@ -157,6 +157,23 @@ describe("profile modify", () => {
     expect(readProfiles(path).get("lab")?.enableWrites).toBe(true);
   });
 
+  it("turns custom mutations on only with write mode, and off with it", async () => {
+    const { path, modify, answers } = await setupModify();
+    await expect(modify(["--custom-mutations", "on", "--yes"])).rejects.toThrow(/needs write mode/);
+    await expect(modify(["--custom-mutations", "maybe"])).rejects.toThrow(/"on" or "off"/);
+    await modify(["--mode", "write", "--custom-mutations", "on"], "lab");
+    expect(answers).toHaveLength(1);
+    expect(readProfiles(path).get("lab")).toMatchObject({
+      enableWrites: true,
+      customMutations: true,
+    });
+    await modify(["--mode", "read-only"]);
+    expect(readProfiles(path).get("lab")).toMatchObject({
+      enableWrites: false,
+      customMutations: false,
+    });
+  });
+
   it("changes other fields at once and keeps the rest", async () => {
     const { path, modify } = await setupModify();
     await modify(["--port", "9443", "--tls-verify", "--output-dir", "/tmp/out", "--no-check"]);

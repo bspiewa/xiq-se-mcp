@@ -41,6 +41,8 @@ export interface Config {
   outputDir: string;
   auditLogPath: string;
   enableWrites: boolean;
+  /** Lets the model prepare free-form mutations (docs/DESIGN.md §5). Needs `enableWrites`. */
+  customMutations: boolean;
   readOnlyWorkflows: string[];
   logLevel: LogLevel;
   /** Timeout for a single HTTP request to XIQ-SE. */
@@ -95,6 +97,7 @@ const EnvSchema = z.object({
   XIQSE_OUTPUT_DIR: optionalString,
   XIQSE_AUDIT_LOG: optionalString,
   XIQSE_ENABLE_WRITES: boolFlag(false),
+  XIQSE_CUSTOM_MUTATIONS: boolFlag(false),
   XIQSE_READONLY_WORKFLOWS: optionalString,
   XIQSE_LOG_LEVEL: optionalString.pipe(z.enum(["debug", "info", "warn", "error"]).default("info")),
   XIQSE_TIMEOUT_MS: optionalString
@@ -194,6 +197,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     outputDir,
     auditLogPath,
     enableWrites: env.XIQSE_ENABLE_WRITES,
+    customMutations: env.XIQSE_ENABLE_WRITES && env.XIQSE_CUSTOM_MUTATIONS,
     readOnlyWorkflows: (env.XIQSE_READONLY_WORKFLOWS ?? "")
       .split(",")
       .map((s) => s.trim())

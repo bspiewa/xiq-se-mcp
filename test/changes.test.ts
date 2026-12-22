@@ -14,14 +14,16 @@ import type { MockXiqse } from "./mock/xiqse.js";
 let mock: MockXiqse;
 let client: Client;
 let stillWritable = true;
+let stillCustom = true;
 const audit = new MemoryAuditLog();
 
-function source(label: string, enableWrites: boolean): InstanceSource {
+function source(label: string, enableWrites: boolean, customMutations = false): InstanceSource {
   return {
     host: "127.0.0.1",
     port: mock.port,
     auth: "oauth",
     enableWrites,
+    customMutations,
     loadConfig: async () =>
       loadConfig({
         XIQSE_HOST: "127.0.0.1",
@@ -30,6 +32,7 @@ function source(label: string, enableWrites: boolean): InstanceSource {
         XIQSE_CLIENT_ID: MOCK_CLIENT_ID,
         XIQSE_CLIENT_SECRET: MOCK_CLIENT_SECRET,
         XIQSE_ENABLE_WRITES: String(enableWrites),
+        XIQSE_CUSTOM_MUTATIONS: String(customMutations),
       }),
   };
 }
@@ -48,6 +51,7 @@ beforeAll(async () => {
     new Map([
       ["rw", { ...source("rw", true), stillWritable: () => stillWritable }],
       ["rw2", source("rw2", true)],
+      ["cm", { ...source("cm", true, true), stillCustomMutations: () => stillCustom }],
       ["ro", source("ro", false)],
     ]),
   );
@@ -55,6 +59,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   stillWritable = true;
+  stillCustom = true;
 });
 
 afterAll(async () => {
@@ -169,6 +174,159 @@ describe("plan_change and apply_change", () => {
     });
   });
 
+  describe("Service Definition rows", () => {
+    const row = (over: Record<string, unknown> = {}) => ({
+      definition: "Lab",
+      application: "Data",
+      vid: 100,
+      vlanName: "Users",
+      isid: 200100,
+      serviceName: "Users-I-SID",
+      ...over,
+    });
+    const rows = (...list: Record<string, unknown>[]) => ({
+      action: "add_service_definition_rows",
+      rows: list,
+    });
+
+    it("creates what is missing in order, then skips it when planned again", async () => {
+      const planned = await plan(
+        rows(row(), row({ vid: 101, vlanName: "Voice", isid: 200101, serviceName: "Voice-I-SID" })),
+      );
+      const current = planned.data.current as { steps: string[] };
+      expect(current.steps.map((s) => s.split(" ")[0])).toEqual([
+        "Create",
+        "Add",
+        "Add",
+        "Add",
+        "Add",
+        "Add",
+      ]);
+      expect(planned.text).toContain("database only");
+      const sent = mutations().length;
+      const applied = await call("apply_change", { token: planned.data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      expect(mutations().length).toBe(sent + 6);
+      expect(applied.text).toContain("Configure Device");
+
+      const again = await call("plan_change", { change: rows(row()) });
+      expect(again.isError).toBe(true);
+      expect(again.text).toContain("nothing to change");
+    });
+
+    it("renames what differs and leaves the rest alone", async () => {
+      const planned = await plan(rows(row({ vlanName: "Staff", serviceName: "Staff-I-SID" })));
+      expect(planned.text).toContain("will be renamed");
+      expect(planned.text).toContain("will change");
+      const applied = await call("apply_change", { token: planned.data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      const last = mutations().at(-1)?.variables as {
+        input: { serviceApplicationConfig: unknown };
+      };
+      expect(JSON.stringify(last)).toContain("Staff-I-SID");
+      expect(JSON.stringify(last)).toContain('"id":');
+    });
+
+    it("adds rows to an existing definition", async () => {
+      // Campus exists, its Guest application has no VLAN 300 yet.
+      const planned = await plan(
+        rows(
+          row({ definition: "Campus", application: "Guest", vid: 300, vlanName: "Cam", isid: 1 }),
+        ),
+      );
+      const ok = await call("apply_change", { token: planned.data.token });
+      expect(ok.data.status).toBe("SUCCESS");
+    });
+
+    it.each([
+      [rows(row(), row({ vlanName: "Other", isid: 5 })), "two different names"],
+      [rows(row(), row({ serviceName: "Other" })), "two different services"],
+    ])("refuses rows that disagree: %o", async (change, message) => {
+      const planned = await call("plan_change", { change });
+      expect(planned.isError).toBe(true);
+      expect(planned.text).toContain(message);
+    });
+
+    it("refuses a row outside the ranges", async () => {
+      const planned = await call("plan_change", { change: rows(row({ vid: 5000 })) });
+      expect(planned.isError).toBe(true);
+    });
+  });
+
+  describe("Service Definitions", () => {
+    const remove = {
+      action: "remove_vlan_from_service_definition",
+      definition: "Campus",
+      application: "Guest",
+      vid: 10,
+    };
+
+    it("asks for the application when the VLAN is in several", async () => {
+      const planned = await call("plan_change", {
+        change: { ...remove, application: undefined },
+      });
+      expect(planned.isError).toBe(true);
+      expect(planned.text).toContain("several service applications");
+    });
+
+    it("removes a VLAN and sends the ids read from the instance", async () => {
+      const planned = await plan(remove);
+      expect(planned.data.current).toMatchObject({ application: "Guest" });
+      expect(planned.text).toContain("database only");
+      const applied = await call("apply_change", { token: planned.data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      expect(applied.text).toContain("Still to do");
+      expect(applied.text).toContain("Configure Device");
+      expect(mutations().at(-1)?.variables).toEqual({
+        input: {
+          definitionId: 7,
+          serviceApplicationConfig: {
+            mutationType: "UPDATE",
+            applications: [
+              { id: 72, vlanConfig: { mutationType: "REMOVE", vlans: [{ vid: 10 }] } },
+            ],
+          },
+        },
+      });
+      // The VLAN is gone, so planning it again is refused.
+      const again = await call("plan_change", { change: remove });
+      expect(again.isError).toBe(true);
+      expect(again.text).toContain("has no VLAN 10");
+    });
+
+    it("refuses to remove a VLAN that an L2 service uses", async () => {
+      const planned = await call("plan_change", {
+        change: { ...remove, application: undefined, vid: 20 },
+      });
+      expect(planned.isError).toBe(true);
+      expect(planned.text).toContain("Voice-I-SID");
+    });
+
+    it("adds a VLAN and refuses one that exists", async () => {
+      const add = {
+        action: "add_vlan_to_service_definition",
+        definition: "Campus",
+        application: "Guest",
+        vid: 30,
+        name: "IoT",
+      };
+      const applied = await call("apply_change", { token: (await plan(add)).data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      const again = await call("plan_change", { change: add });
+      expect(again.isError).toBe(true);
+      expect(again.text).toContain("already in");
+    });
+
+    it.each([
+      [{ ...remove, definition: "Nope" }, "no Service Definition"],
+      [{ ...remove, application: "Nope" }, "no service application"],
+    ])("refuses what does not match the instance: %o", async (change, message) => {
+      const planned = await call("plan_change", { change });
+      expect(planned.isError).toBe(true);
+      expect(planned.text).toContain(message);
+    });
+  });
+
   it("reports partial failure as an error", async () => {
     // 192.0.2.5 is the AP that is down.
     const planned = await plan({
@@ -228,6 +386,119 @@ describe("plan_change and apply_change", () => {
     const applied = await call("apply_change", { token: planned.data.token });
     expect(applied.isError).toBe(true);
     expect(mutations().length).toBe(before);
+  });
+});
+
+const addVlan = `mutation ($input: ServiceDefinitionMutationInput!) {
+  network { updateServiceDefinition(input: $input) { status message } } }`;
+
+function vlanInput(mutationType: string, vlan = { vid: 40, name: "Cameras" }) {
+  return {
+    input: {
+      definitionId: 7,
+      serviceApplicationConfig: {
+        mutationType: "UPDATE",
+        applications: [{ id: 72, vlanConfig: { mutationType, vlans: [vlan] } }],
+      },
+    },
+  };
+}
+
+describe("plan_custom_mutation", () => {
+  const custom = (args: Record<string, unknown>) =>
+    call("plan_custom_mutation", { profile: "cm", ...args });
+
+  it("exists only when some profile turns custom mutations on", async () => {
+    const names = async (c: Client) => (await c.listTools()).tools.map((t) => t.name);
+    expect(await names(client)).toContain("plan_custom_mutation");
+    const plain = await connect(new Map([["rw", source("rw", true)]]));
+    expect(await names(plain)).not.toContain("plan_custom_mutation");
+  });
+
+  it("refuses a profile that has writes but not custom mutations", async () => {
+    const before = mock.requests.length;
+    const planned = await custom({ profile: "rw", mutation: addVlan, variables: vlanInput("ADD") });
+    expect(planned.isError).toBe(true);
+    expect(planned.text).toContain("Custom mutations are off");
+    expect(mock.requests.length).toBe(before);
+  });
+
+  it("plans, shows the state before and applies through apply_change", async () => {
+    const sent = mutations().length;
+    const planned = await custom({
+      mutation: addVlan,
+      variables: vlanInput("ADD"),
+      before: "{ network { allServiceDefinitions { definitionName } } }",
+    });
+    expect(planned.isError, planned.text).toBe(false);
+    expect(planned.text).toContain("written by the model");
+    expect(planned.text).toContain("Campus");
+    expect(mutations().length).toBe(sent);
+
+    const applied = await call("apply_change", { profile: "cm", token: planned.data.token });
+    expect(applied.data.status, applied.text).toBe("SUCCESS");
+    expect(mutations().at(-1)?.variables).toEqual(vlanInput("ADD"));
+  });
+
+  it("warns when no state before was given", async () => {
+    const planned = await custom({
+      mutation: addVlan,
+      variables: vlanInput("ADD", { vid: 41, name: "X" }),
+    });
+    expect(planned.text).toContain("No state before");
+  });
+
+  it.each([
+    ["a removal in the variables", addVlan, vlanInput("REMOVE"), "removes or replaces"],
+    ["a whole-list replace", addVlan, vlanInput("REPLACE_ALL"), "removes or replaces"],
+    [
+      "a delete operation",
+      'mutation { network { deleteDevices(ips: ["192.0.2.1"]) } }',
+      {},
+      "not allowed",
+    ],
+    [
+      "a literal value",
+      'mutation { network { rediscoverDevices(input: { devices: [{ ipAddress: "192.0.2.1" }] }) { status } } }',
+      {},
+      "as a variable",
+    ],
+    [
+      "a result without status",
+      "mutation ($input: ServiceDefinitionMutationInput!) { network { updateServiceDefinition(input: $input) { message } } }",
+      vlanInput("ADD"),
+      "select `status`",
+    ],
+    ["two operations", `${addVlan} ${addVlan}`, vlanInput("ADD"), "exactly one"],
+    ["a query", "{ network { devices { ip } } }", {}, "Only one mutation"],
+    ["an unknown field", "mutation { network { nope { status } } }", {}, "Invalid mutation"],
+  ])("refuses %s", async (_name, mutation, variables, message) => {
+    const sent = mutations().length;
+    const planned = await custom({ mutation, variables });
+    expect(planned.isError).toBe(true);
+    expect(planned.text).toContain(message);
+    expect(mutations().length).toBe(sent);
+  });
+
+  it("refuses to apply after custom mutations were switched off", async () => {
+    const planned = await custom({
+      mutation: addVlan,
+      variables: vlanInput("ADD", { vid: 42, name: "Y" }),
+    });
+    stillCustom = false;
+    const sent = mutations().length;
+    const applied = await call("apply_change", { profile: "cm", token: planned.data.token });
+    expect(applied.isError).toBe(true);
+    expect(mutations().length).toBe(sent);
+  });
+
+  it("does not run a state-changing query as `before`", async () => {
+    const planned = await custom({
+      mutation: addVlan,
+      variables: vlanInput("ADD", { vid: 43, name: "Z" }),
+      before: "mutation { network { rediscoverDevices(input: { devices: [] }) { status } } }",
+    });
+    expect(planned.isError).toBe(true);
   });
 });
 

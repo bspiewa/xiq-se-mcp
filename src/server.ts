@@ -20,8 +20,9 @@ export function createServer(instances: Instances): McpServer {
     { instructions: INSTRUCTIONS },
   );
   registerConnectionTools(server, instances);
-  registerApiTools(server, instances, new SchemaStore());
+  const schemas = new SchemaStore();
+  registerApiTools(server, instances, schemas);
   // Each change tool also checks the profile named in the call.
-  if (instances.list().some((p) => p.enableWrites)) registerChangeTools(server, instances);
+  if (instances.list().some((p) => p.enableWrites)) registerChangeTools(server, instances, schemas);
   return server;
 }

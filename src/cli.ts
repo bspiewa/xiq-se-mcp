@@ -42,13 +42,15 @@ Options for add (the client secret / password is prompted for):
 
 Options for modify (change only what you give; the rest stays as it is):
   --mode <write|read-only>  allow or forbid changes on this instance
+  --custom-mutations <on|off>  let the model write its own mutations for you to approve
+                       (removals are refused; needs --mode write; off by default)
   --host, --port, --ca-cert, --output-dir   as for add
   --client-id <id> | --username <user>      change the account (switching between the
                        two kinds asks for a new secret)
   --tls-verify | --no-tls-verify            turn certificate verification on or off
   --clear-ca-cert | --clear-output-dir      remove the setting
   --change-secret      prompt for a new client secret / password
-  --yes                do not ask to confirm --mode write
+  --yes                do not ask to confirm --mode write or --custom-mutations on
   --no-check           save without checking the login
 Restart the MCP server after any change.`;
 
@@ -111,6 +113,7 @@ function parse(args: string[]) {
         replace: { type: "boolean" },
         "no-check": { type: "boolean" },
         mode: { type: "string" },
+        "custom-mutations": { type: "string" },
         "no-tls-verify": { type: "boolean" },
         "clear-ca-cert": { type: "boolean" },
         "clear-output-dir": { type: "boolean" },
@@ -167,6 +170,11 @@ function modifyProfile(
     fail(`--mode must be "write" or "read-only", not "${mode}".`);
   }
 
+  const custom = options["custom-mutations"];
+  if (custom !== undefined && custom !== "on" && custom !== "off") {
+    fail(`--custom-mutations must be "on" or "off", not "${custom}".`);
+  }
+
   const next: Record<string, unknown> = { ...old };
   const changes: string[] = [];
   let connectionChanged = false;
@@ -187,6 +195,12 @@ function modifyProfile(
     set("outputDir", expandPath(options["output-dir"]), false);
   if (options["clear-output-dir"]) set("outputDir", undefined, false);
   if (mode !== undefined) set("enableWrites", mode === "write", false);
+  if (custom !== undefined) set("customMutations", custom === "on", false);
+  // Without writes the switch means nothing; keep the file from saying otherwise.
+  if (next.enableWrites === false) set("customMutations", false, false);
+  if (custom === "on" && next.enableWrites !== true) {
+    fail("--custom-mutations on needs write mode: add --mode write.");
+  }
 
   // The account: the same kind keeps the stored secret; another kind needs a new one.
   const account = clientId ?? username;
@@ -280,9 +294,13 @@ export async function runProfileCommand(args: string[], deps: CliDeps): Promise<
       const [key, old] = existing();
       const { profile, changes, connectionChanged, newKind } = modifyProfile(key, old, options);
       const enablingWrites = profile.enableWrites && !old.enableWrites;
-      if (enablingWrites && !options.yes) {
+      const enablingCustom = profile.customMutations && !old.customMutations;
+      if ((enablingWrites || enablingCustom) && !options.yes) {
+        const what = enablingCustom
+          ? "lets the model write its own mutations (you approve each; removals are refused)"
+          : "allows changes";
         const typed = await (deps.readLine ?? promptLine)(
-          `This allows changes on "${key}" (${profile.host}). Type the profile name to confirm: `,
+          `This ${what} on "${key}" (${profile.host}). Type the profile name to confirm: `,
         );
         if (typed.trim() !== key) {
           throw new ConfigError(
@@ -313,7 +331,10 @@ export async function runProfileCommand(args: string[], deps: CliDeps): Promise<
       if (newSecret !== undefined) await secrets.set(key, newSecret);
       writeProfiles(path, profiles.set(key, profile));
 
-      if (profile.enableWrites !== old.enableWrites) {
+      if (
+        profile.enableWrites !== old.enableWrites ||
+        profile.customMutations !== old.customMutations
+      ) {
         const audit =
           deps.audit ??
           new JsonlAuditLog(join(dirname(path), `audit-${key}.jsonl`), createLogger("error"));
@@ -322,13 +343,21 @@ export async function runProfileCommand(args: string[], deps: CliDeps): Promise<
           instance: key,
           kind: "config",
           operationName: "profile modify",
-          query: `mode: ${old.enableWrites ? "write" : "read-only"} -> ${profile.enableWrites ? "write" : "read-only"}`,
+          query: [
+            profile.enableWrites !== old.enableWrites &&
+              `mode: ${old.enableWrites ? "write" : "read-only"} -> ${profile.enableWrites ? "write" : "read-only"}`,
+            profile.customMutations !== old.customMutations &&
+              `custom mutations: ${old.customMutations ? "on" : "off"} -> ${profile.customMutations ? "on" : "off"}`,
+          ]
+            .filter(Boolean)
+            .join("; "),
           status: "ok",
           durationMs: 0,
         });
       }
       print(`Changed profile "${key}": ${changes.join(", ")}. Restart the MCP server to apply it.`);
       if (profile.enableWrites) print(`Writes are ENABLED for "${key}".`);
+      if (profile.customMutations) print(`Custom mutations are ON for "${key}".`);
       return;
     }
     case "list":
@@ -336,7 +365,7 @@ export async function runProfileCommand(args: string[], deps: CliDeps): Promise<
       for (const [key, p] of profiles) {
         const account = p.auth === "oauth" ? `client ${p.clientId}` : `user ${p.username}`;
         print(
-          `${key}\t${p.host}:${p.port}\t${account}\t${p.enableWrites ? "writes ENABLED" : "read-only"}`,
+          `${key}\t${p.host}:${p.port}\t${account}\t${p.enableWrites ? "writes ENABLED" : "read-only"}${p.customMutations ? ", custom mutations ON" : ""}`,
         );
       }
       return;

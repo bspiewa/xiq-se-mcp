@@ -16,25 +16,34 @@ import { VERSION } from "./version.js";
 function loadSources(): Map<string, InstanceSource> {
   if (process.env.XIQSE_HOST) {
     const config = loadConfig();
-    const { host, port, auth, enableWrites, label } = config;
-    const source = { host, port, auth: auth.kind, enableWrites, loadConfig: async () => config };
+    const { host, port, auth, enableWrites, customMutations, label } = config;
+    const source = {
+      host,
+      port,
+      auth: auth.kind,
+      enableWrites,
+      customMutations,
+      loadConfig: async () => config,
+    };
     return new Map([[label, source]]);
   }
   const path = profilesPath();
   const secrets = new KeychainSecretStore();
   const sources = new Map<string, InstanceSource>();
   for (const [name, profile] of readProfiles(path)) {
-    const { host, port, auth, enableWrites } = profile;
+    const { host, port, auth, enableWrites, customMutations } = profile;
     sources.set(name, {
       host,
       port,
       auth,
       enableWrites,
+      customMutations,
       loadConfig: () => loadProfileConfig(name, profile, secrets),
       stillWritable: () => {
         const now = readProfiles(path).get(name);
         return now?.enableWrites === true && now.host === host && now.port === port;
       },
+      stillCustomMutations: () => readProfiles(path).get(name)?.customMutations === true,
     });
   }
   if (sources.size === 0) {

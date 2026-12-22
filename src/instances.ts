@@ -12,7 +12,9 @@ import type { Profile } from "./profiles.js";
 import type { ToolContext } from "./tools/context.js";
 
 /** What is known about an instance without reading its secret or connecting. */
-export type InstanceInfo = Pick<Profile, "host" | "port" | "auth" | "enableWrites">;
+export type InstanceInfo = Pick<Profile, "host" | "port" | "auth" | "enableWrites"> & {
+  customMutations?: boolean;
+};
 
 export interface InstanceSource extends InstanceInfo {
   /** Called on first use, so one broken profile does not affect the others. */
@@ -22,6 +24,8 @@ export interface InstanceSource extends InstanceInfo {
    * works without a restart. Absent: the startup value of `enableWrites` holds.
    */
   stillWritable?(): boolean;
+  /** The same for custom mutations. */
+  stillCustomMutations?(): boolean;
 }
 
 export interface InstanceDeps {
@@ -66,12 +70,13 @@ export class Instances {
   }
 
   list(): ({ name: string } & InstanceInfo)[] {
-    return [...this.sources].map(([name, { host, port, auth, enableWrites }]) => ({
+    return [...this.sources].map(([name, { host, port, auth, enableWrites, customMutations }]) => ({
       name,
       host,
       port,
       auth,
       enableWrites,
+      customMutations: customMutations ?? false,
     }));
   }
 
@@ -81,6 +86,17 @@ export class Instances {
     if (!source?.enableWrites) return false;
     try {
       return source.stillWritable?.() ?? true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Free-form mutations need writes *and* their own switch, at startup and still now. */
+  customMutationsEnabled(name: string): boolean {
+    const source = this.sources.get(name);
+    if (!source?.customMutations || !this.writesEnabled(name)) return false;
+    try {
+      return source.stillCustomMutations?.() ?? true;
     } catch {
       return false;
     }

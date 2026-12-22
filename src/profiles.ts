@@ -21,6 +21,7 @@ const common = {
   caCert: z.string().optional(),
   outputDir: z.string().optional(),
   enableWrites: z.boolean().default(false),
+  customMutations: z.boolean().default(false),
   readOnlyWorkflows: z.array(z.string()).default([]),
 };
 
@@ -104,6 +105,7 @@ export function profileConfig(
     XIQSE_CA_CERT: profile.caCert,
     XIQSE_OUTPUT_DIR: profile.outputDir,
     XIQSE_ENABLE_WRITES: String(profile.enableWrites),
+    XIQSE_CUSTOM_MUTATIONS: String(profile.customMutations),
     // Process-wide settings still come from the environment.
     XIQSE_LOG_LEVEL: env.XIQSE_LOG_LEVEL,
     XIQSE_TIMEOUT_MS: env.XIQSE_TIMEOUT_MS,

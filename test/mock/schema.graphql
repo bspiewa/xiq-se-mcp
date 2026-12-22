@@ -107,11 +107,14 @@ type Network {
   devices: [Device]
   # One managed device by IP address.
   device(ip: String): Device
+  allServiceDefinitions: [ServiceDefinitionQueryOutput]
 }
 
 type NetworkMutations {
   # Remove devices from management.
   deleteDevices(ips: [String]): Boolean
+  createServiceDefinition(input: ServiceDefinitionMutationInput!): ServiceDefinitionMutationOutput
+  updateServiceDefinition(input: ServiceDefinitionMutationInput!): ServiceDefinitionMutationOutput
   rediscoverDevices(input: RediscoverDeviceInput!): MutationOutput
 }
 
@@ -216,4 +219,85 @@ enum WorkflowStatus {
   SUCCESS
   FAILED
   COMPLETED
+}
+
+type ServiceDefinitionQueryOutput {
+  definitionId: Long
+  definitionName: String
+  status: String
+  message: String
+  serviceApplicationConfig: [ServiceApplication]
+}
+
+type ServiceApplication {
+  dbId: Long
+  name: String
+  serviceVlanData: [ServiceVlan]
+  fabricLocalL2ServiceData: [L2ServiceData]
+}
+
+type ServiceVlan {
+  vlanId: Int
+  name: String
+  vrfId: Int
+}
+
+type L2ServiceData {
+  dbId: Long
+  name: String
+  vlanId: Int
+  isid: Int
+}
+
+type ServiceDefinitionMutationOutput {
+  status: MutationStatus
+  message: String
+  errorCode: Int
+}
+
+input ServiceDefinitionMutationInput {
+  definitionId: Long
+  definitionName: String
+  serviceApplicationConfig: ServiceDefinitionApplicationConfigInput
+}
+
+input ServiceDefinitionApplicationConfigInput {
+  applications: [ServiceApplicationConfigInput]
+  mutationType: ListMutationTypeInput
+}
+
+input ServiceApplicationConfigInput {
+  id: Long
+  name: String
+  vlanConfig: SiteVlanConfigInput
+  l2ServiceConfig: ListL2ConfigInput
+}
+
+input ListL2ConfigInput {
+  mutationType: ListMutationTypeInput
+  l2Services: [L2ServiceConfigInput]
+}
+
+input L2ServiceConfigInput {
+  id: Long
+  name: String
+  vlanId: Int
+  isId: Int
+}
+
+input SiteVlanConfigInput {
+  mutationType: ListMutationTypeInput
+  vlans: [VlanConfigInput]
+}
+
+input VlanConfigInput {
+  vid: Int
+  name: String
+  vrfId: Int
+}
+
+enum ListMutationTypeInput {
+  ADD
+  REMOVE
+  UPDATE
 }

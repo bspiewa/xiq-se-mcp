@@ -40,8 +40,74 @@ function groups() {
   ]);
 }
 
+interface ServiceDefinitionState {
+  definitionId: number;
+  definitionName: string;
+  status: string;
+  message: string | null;
+  serviceApplicationConfig: {
+    dbId: number;
+    name: string;
+    serviceVlanData: { vlanId: number; name: string; vrfId: number }[];
+    fabricLocalL2ServiceData: { dbId: number; name: string; vlanId: number; isid: number }[];
+  }[];
+}
+
+interface ServiceDefinitionInput {
+  definitionId: number | string;
+  serviceApplicationConfig: {
+    mutationType?: string;
+    applications: {
+      id?: number | string;
+      name?: string;
+      vlanConfig?: { mutationType: string; vlans: { vid: number; name?: string }[] };
+      l2ServiceConfig?: {
+        mutationType: string;
+        l2Services: {
+          id?: number | string;
+          name?: string;
+          vlanId?: number;
+          isId?: number;
+        }[];
+      };
+    }[];
+  };
+}
+
+/** Service Definition id -> its applications. Each mock server gets its own copy. */
+function serviceDefinitions() {
+  const list: ServiceDefinitionState[] = [
+    {
+      definitionId: 7,
+      definitionName: "Campus",
+      status: "SUCCESS",
+      message: null,
+      serviceApplicationConfig: [
+        {
+          dbId: 71,
+          name: "Data",
+          serviceVlanData: [
+            { vlanId: 10, name: "Users", vrfId: 1 },
+            { vlanId: 20, name: "Voice", vrfId: 1 },
+          ],
+          fabricLocalL2ServiceData: [{ dbId: 700, name: "Voice-I-SID", vlanId: 20, isid: 100020 }],
+        },
+        {
+          dbId: 72,
+          name: "Guest",
+          serviceVlanData: [{ vlanId: 10, name: "Users", vrfId: 1 }],
+          fabricLocalL2ServiceData: [],
+        },
+      ],
+    },
+  ];
+  return list;
+}
+
 function rootValue(devices: typeof DEVICES) {
   const state = groups();
+  const definitions = serviceDefinitions();
+  let nextId = 1000;
   const done = { status: "SUCCESS", message: "", errorCode: 0 };
   const failed = (message: string) => ({ status: "ERROR", message, errorCode: 1 });
   const info = (name: string) => {
@@ -74,6 +140,81 @@ function rootValue(devices: typeof DEVICES) {
       device: ({ ip }: { ip?: string }) => devices.find((d) => d.ip === ip) ?? null,
       rediscoverDevices: ({ input }: { input: { devices: { ipAddress: string }[] } }) =>
         perDevice(input.devices.map((d) => d.ipAddress)),
+      allServiceDefinitions: () => definitions,
+      createServiceDefinition: ({ input }: { input: { definitionName: string } }) => {
+        if (definitions.some((d) => d.definitionName === input.definitionName)) {
+          return failed("Service Definition exists");
+        }
+        definitions.push({
+          definitionId: nextId++,
+          definitionName: input.definitionName,
+          status: "SUCCESS",
+          message: null,
+          serviceApplicationConfig: [],
+        });
+        return done;
+      },
+      updateServiceDefinition: ({ input }: { input: ServiceDefinitionInput }) => {
+        const def = definitions.find((d) => d.definitionId === Number(input.definitionId));
+        if (!def) return failed("Service Definition not found");
+        const config = input.serviceApplicationConfig;
+        for (const { id, name, vlanConfig, l2ServiceConfig } of config.applications) {
+          if (config.mutationType === "ADD") {
+            if (def.serviceApplicationConfig.some((a) => a.name === name)) {
+              return failed("Service application exists");
+            }
+            def.serviceApplicationConfig.push({
+              dbId: nextId++,
+              name: name ?? "",
+              serviceVlanData: [],
+              fabricLocalL2ServiceData: [],
+            });
+            continue;
+          }
+          const app = def.serviceApplicationConfig.find((a) => a.dbId === Number(id));
+          if (!app) return failed("Service application not found");
+          for (const { vid, name: vlanName } of vlanConfig?.vlans ?? []) {
+            const index = app.serviceVlanData.findIndex((v) => v.vlanId === vid);
+            const type = vlanConfig?.mutationType;
+            if (type === "REMOVE") {
+              if (index < 0) return failed("VLAN not found");
+              app.serviceVlanData.splice(index, 1);
+            } else if (type === "ADD") {
+              if (index >= 0) return failed("VLAN exists");
+              app.serviceVlanData.push({ vlanId: vid, name: vlanName ?? "", vrfId: 1 });
+            } else if (type === "UPDATE") {
+              const vlan = app.serviceVlanData[index];
+              if (!vlan) return failed("VLAN not found");
+              vlan.name = vlanName ?? vlan.name;
+            }
+          }
+          for (const service of l2ServiceConfig?.l2Services ?? []) {
+            const type = l2ServiceConfig?.mutationType;
+            const existing = app.fabricLocalL2ServiceData.find(
+              (l) => l.dbId === Number(service.id),
+            );
+            if (type === "ADD") {
+              if (app.fabricLocalL2ServiceData.some((l) => l.isid === service.isId)) {
+                return failed("I-SID exists");
+              }
+              if (!app.serviceVlanData.some((v) => v.vlanId === service.vlanId)) {
+                return failed("VLAN not found for the service");
+              }
+              app.fabricLocalL2ServiceData.push({
+                dbId: nextId++,
+                name: service.name ?? "",
+                vlanId: service.vlanId ?? 0,
+                isid: service.isId ?? 0,
+              });
+            } else if (type === "UPDATE") {
+              if (!existing) return failed("L2 service not found");
+              existing.name = service.name ?? existing.name;
+              existing.vlanId = service.vlanId ?? existing.vlanId;
+            }
+          }
+        }
+        return done;
+      },
     },
     accessControl: {
       endSystems: ({

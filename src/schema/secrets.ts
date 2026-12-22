@@ -21,6 +21,11 @@ export const REDACTED = "[redacted]";
 /** Types holding name/value pairs: the value can only be filtered if the name comes with it. */
 export const PAIR_TYPE = /^(CustomVariable|VariableDefinition$|mapEntry_)/;
 
+/** True if a field or key of this name usually holds a secret. */
+export function isSecretName(name: string): boolean {
+  return SECRET_NAME.test(name);
+}
+
 /** True if selecting this schema field would return a secret. */
 export function isSecretField(name: string, type: GraphQLOutputType): boolean {
   const named = getNamedType(type);
