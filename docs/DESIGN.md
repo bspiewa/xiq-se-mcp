@@ -366,6 +366,11 @@ path; this mode covers what it does not, such as the Service Definition gap foun
   description and in README. Removals stay in the GUI or in curated changes.
 - **Tests:** a mock with a few mutations for the checks above, the removal block (including `REMOVE` in a nested
   variable), secret refusal, the token bound to the hash, and the switch (off by default, off at once, not settable by tool).
+- **Added 2026-12-22: `remove_l2_service_from_service_definition`** (maintainer: yes). Removes one L2 service by I-SID and,
+  with `removeVlan`, its VLAN after it (two steps, service first). The VLAN is kept, and the plan refused, if another L2
+  service uses it, and VLAN 1 is never removed. `l2ServiceConfig` `REMOVE` takes the service's database id (checked in the
+  lab on `MCP_TEST`; the id is read again just before, as it changes). This also cleans up a service left behind by an
+  earlier VLAN removal. `remove_vlan_from_service_definition` still refuses a VLAN that a service uses and names this action.
 - **`UPDATE` checked in the lab (2026-12-22, only on `MCP_TEST`):** `vlanConfig` / `l2ServiceConfig` with `UPDATE` and one
   entry changes only that entry; the other VLANs and L2 services stayed. Every VLAN `UPDATE` gives all L2 services of the
   application new database ids, so ids read earlier are stale. `UPDATE` stays allowed; other lists and operations were not tried.

@@ -4,7 +4,14 @@
  */
 import { z } from "zod";
 import type { NbiClient } from "../nbi/client.js";
-import { MAX_ROWS, planRows, rowSchema, runSteps } from "./service-definitions.js";
+import {
+  MAX_ROWS,
+  planRemoveL2,
+  planRows,
+  removeL2Schema,
+  rowSchema,
+  runSteps,
+} from "./service-definitions.js";
 
 const mac = z
   .string()
@@ -56,6 +63,7 @@ export const changeSchema = z.discriminatedUnion("action", [
     application,
     vid,
   }),
+  removeL2Schema,
   z.strictObject({
     action: z.literal("add_service_definition_rows"),
     rows: z
@@ -406,7 +414,7 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
       if (state.services.length > 0) {
         throw new ChangeRefused(
           `${label} is still used by L2 service(s) ${state.services.map((s) => `"${s.name}"`).join(", ")}. ` +
-            "XIQ-SE would remove the VLAN and leave them pointing at nothing. Remove the services in the XIQ-SE GUI first.",
+            "XIQ-SE would remove the VLAN and leave them pointing at nothing. Remove the service first with remove_l2_service_from_service_definition.",
         );
       }
       const warnings = [SERVICE_DEFINITION_NOTE];
@@ -459,6 +467,19 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
         },
         followUp: SERVICE_DEFINITION_NOTE,
         resultPath: ["network", "updateServiceDefinition"],
+      };
+    }
+    case "remove_l2_service_from_service_definition": {
+      const plan = await planRemoveL2(client, change);
+      return {
+        summary: `Remove the L2 service with I-SID ${change.isid}${change.removeVlan ? " and its VLAN" : ""} from Service Definition "${change.definition}".`,
+        warnings: [...plan.warnings, SERVICE_DEFINITION_NOTE],
+        current: { steps: plan.descriptions },
+        mutation: `Steps, run in this order and stopped at the first failure:\n${plan.descriptions.map((d, i) => `${i + 1}. ${d}`).join("\n")}`,
+        variables: { change },
+        resultPath: ["network", "updateServiceDefinition"],
+        followUp: SERVICE_DEFINITION_NOTE,
+        run: (c) => runSteps(c, plan.steps),
       };
     }
     case "add_service_definition_rows": {

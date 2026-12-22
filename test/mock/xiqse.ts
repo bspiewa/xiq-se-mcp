@@ -206,6 +206,12 @@ function rootValue(devices: typeof DEVICES) {
                 vlanId: service.vlanId ?? 0,
                 isid: service.isId ?? 0,
               });
+            } else if (type === "REMOVE") {
+              if (!existing) return failed("L2 service not found");
+              app.fabricLocalL2ServiceData.splice(
+                app.fabricLocalL2ServiceData.indexOf(existing),
+                1,
+              );
             } else if (type === "UPDATE") {
               if (!existing) return failed("L2 service not found");
               existing.name = service.name ?? existing.name;

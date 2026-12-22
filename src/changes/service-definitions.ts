@@ -28,6 +28,16 @@ export const MAX_ROWS = 100;
 type Id = number | string;
 
 type Step =
+  | {
+      kind: "l2_remove";
+      definition: string;
+      application: string;
+      isid: number;
+      name: string;
+      vid: number;
+      dbId: Id;
+    }
+  | { kind: "vlan_remove"; definition: string; application: string; vid: number; name: string }
   | { kind: "create_definition"; definition: string }
   | { kind: "add_application"; definition: string; application: string }
   | {
@@ -102,6 +112,10 @@ function applicationsOf(definition: Definition | undefined): Application[] {
 
 function describe(step: Step): string {
   switch (step.kind) {
+    case "l2_remove":
+      return `Remove L2 service "${step.name}" (I-SID ${step.isid}, VLAN ${step.vid}) from "${step.definition}" / "${step.application}".`;
+    case "vlan_remove":
+      return `Remove VLAN ${step.vid} ("${step.name}") from "${step.definition}" / "${step.application}".`;
     case "create_definition":
       return `Create Service Definition "${step.definition}".`;
     case "add_application":
@@ -242,6 +256,68 @@ export async function planRows(client: NbiClient, rows: Row[]) {
   return { steps, skipped, warnings, descriptions: steps.map(describe) };
 }
 
+export const removeL2Schema = z.strictObject({
+  action: z.literal("remove_l2_service_from_service_definition"),
+  definition: name.describe("Name of the Service Definition"),
+  application: name.optional().describe("Needed only if several applications have this I-SID"),
+  isid: z.number().int().min(1).max(16_777_215).describe("I-SID of the L2 service to remove"),
+  removeVlan: z
+    .boolean()
+    .optional()
+    .describe("Also remove the service's VLAN (refused if another L2 service uses it)"),
+});
+
+/** Remove one L2 service, and with `removeVlan` its VLAN after it. */
+export async function planRemoveL2(client: NbiClient, change: z.infer<typeof removeL2Schema>) {
+  const definitions = await readDefinitions(client);
+  const found = findDefinition(definitions, change.definition);
+  if (!found) throw new ChangeRefused(`There is no Service Definition "${change.definition}".`);
+  const holders = applicationsOf(found).filter(
+    (a) =>
+      (change.application === undefined || a.name === change.application) &&
+      (a.fabricLocalL2ServiceData ?? []).some((l) => l?.isid === change.isid),
+  );
+  if (holders.length === 0) {
+    throw new ChangeRefused(`No L2 service with I-SID ${change.isid} in "${change.definition}".`);
+  }
+  if (holders.length > 1) {
+    throw new ChangeRefused(`I-SID ${change.isid} is in several applications. Name one.`);
+  }
+  const app = holders[0] as Application;
+  const services = (app.fabricLocalL2ServiceData ?? []).filter((l) => l !== null);
+  const service = services.find((l) => l.isid === change.isid);
+  if (!service || service.dbId === null || service.vlanId === null) {
+    throw new ChangeRefused(`The L2 service with I-SID ${change.isid} cannot be identified.`);
+  }
+  const common = { definition: change.definition, application: app.name ?? "" };
+  const steps: Step[] = [
+    {
+      kind: "l2_remove",
+      ...common,
+      isid: change.isid,
+      name: service.name ?? "",
+      vid: service.vlanId,
+      dbId: service.dbId,
+    },
+  ];
+  const warnings: string[] = [];
+  if (change.removeVlan) {
+    const vid = service.vlanId;
+    if (vid === 1)
+      throw new ChangeRefused("VLAN 1 is the default VLAN of the application; it is not removed.");
+    const others = services.filter((l) => l.vlanId === vid && l.isid !== change.isid);
+    if (others.length > 0) {
+      throw new ChangeRefused(
+        `VLAN ${vid} is also used by L2 service(s) ${others.map((l) => `"${l.name}"`).join(", ")}; it is not removed.`,
+      );
+    }
+    const vlan = (app.serviceVlanData ?? []).find((v) => v?.vlanId === vid);
+    if (vlan) steps.push({ kind: "vlan_remove", ...common, vid, name: vlan.name ?? "" });
+    else warnings.push(`VLAN ${vid} is not in the application, so only the service is removed.`);
+  }
+  return { steps, warnings, descriptions: steps.map(describe) };
+}
+
 const CREATE =
   "mutation CreateServiceDefinition($input: ServiceDefinitionMutationInput!) { network { createServiceDefinition(input: $input) { status message } } }";
 const UPDATE =
@@ -288,7 +364,7 @@ export async function runSteps(client: NbiClient, steps: Step[]) {
   };
 
   /** The id of an L2 service changes when its VLAN is renamed (seen on 26.11), so read it again. */
-  const currentServiceId = async (step: Step & { kind: "l2" }) => {
+  const currentServiceId = async (step: Step & { kind: "l2" | "l2_remove" }) => {
     const found = findDefinition(await readDefinitions(client), step.definition);
     const app = applicationsOf(found).find((a) => a.name === step.application);
     const service = (app?.fabricLocalL2ServiceData ?? []).find((l) => l?.isid === step.isid);
@@ -299,6 +375,31 @@ export async function runSteps(client: NbiClient, steps: Step[]) {
     let output: Output;
     try {
       switch (step.kind) {
+        case "l2_remove":
+        case "vlan_remove": {
+          const { definitionId, applicationId } = await lookup(step.definition, step.application);
+          const change =
+            step.kind === "l2_remove"
+              ? {
+                  l2ServiceConfig: {
+                    mutationType: "REMOVE",
+                    l2Services: [{ id: await currentServiceId(step) }],
+                  },
+                }
+              : { vlanConfig: { mutationType: "REMOVE", vlans: [{ vid: step.vid }] } };
+          output = await send(
+            UPDATE,
+            {
+              definitionId,
+              serviceApplicationConfig: {
+                mutationType: "UPDATE",
+                applications: [{ id: applicationId, ...change }],
+              },
+            },
+            "updateServiceDefinition",
+          );
+          break;
+        }
         case "create_definition":
           output = await send(
             CREATE,

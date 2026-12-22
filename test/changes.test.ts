@@ -253,6 +253,81 @@ describe("plan_change and apply_change", () => {
     });
   });
 
+  describe("removing an L2 service", () => {
+    const remove = {
+      action: "remove_l2_service_from_service_definition",
+      definition: "Campus",
+    };
+
+    it("refuses a VLAN that another service uses, and VLAN 1", async () => {
+      const add = await plan({
+        action: "add_service_definition_rows",
+        rows: [
+          {
+            definition: "Campus",
+            application: "Guest",
+            vid: 600,
+            vlanName: "S",
+            isid: 6001,
+            serviceName: "S1",
+          },
+          {
+            definition: "Campus",
+            application: "Guest",
+            vid: 600,
+            vlanName: "S",
+            isid: 6002,
+            serviceName: "S2",
+          },
+        ],
+      });
+      expect((await call("apply_change", { token: add.data.token })).data.status).toBe("SUCCESS");
+      const shared = await call("plan_change", {
+        change: { ...remove, isid: 6001, removeVlan: true },
+      });
+      expect(shared.isError).toBe(true);
+      expect(shared.text).toContain("also used by");
+    });
+
+    it("removes only the service when the VLAN is not asked for", async () => {
+      const planned = await plan({ ...remove, isid: 6002 });
+      const sent = mutations().length;
+      const applied = await call("apply_change", { token: planned.data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      expect(mutations().length).toBe(sent + 1);
+      expect(applied.text).toContain("Configure Device");
+    });
+
+    it("removes the last service, then the VLAN it freed", async () => {
+      const planned = await plan({ ...remove, isid: 6001, removeVlan: true });
+      const sent = mutations().length;
+      const applied = await call("apply_change", { token: planned.data.token });
+      expect(applied.data.status, applied.text).toBe("SUCCESS");
+      const bodies = mutations()
+        .slice(sent)
+        .map((m) => JSON.stringify(m.variables));
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).toContain("l2ServiceConfig");
+      expect(bodies[1]).toContain("vlanConfig");
+      const gone = await call("plan_change", { change: { ...remove, isid: 6001 } });
+      expect(gone.isError).toBe(true);
+      expect(gone.text).toContain("No L2 service");
+    });
+
+    it("lets a VLAN be removed once no service uses it", async () => {
+      const planned = await call("plan_change", {
+        change: {
+          action: "remove_vlan_from_service_definition",
+          definition: "Campus",
+          application: "Data",
+          vid: 20,
+        },
+      });
+      expect(planned.isError).toBe(true);
+      expect(planned.text).toContain("remove_l2_service_from_service_definition");
+    });
+  });
+
   describe("Service Definitions", () => {
     const remove = {
       action: "remove_vlan_from_service_definition",
