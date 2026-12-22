@@ -1,8 +1,8 @@
 # xiq-se-mcp — Design Brief
 
-> Status (2026-12-17): roadmap steps 1–3 done (NBI client, audit, profiles, `check_connection`, `list_profiles`,
-> `search_api`, `describe_type`, `run_query`), tried against the lab (26.11.10.77, Basic auth).
-> Next step: network tools with our own logic (step 4).
+> Status (2026-12-22): v0.2.0 in preparation. Done: NBI client, audit, profiles, generic tools (`search_api`,
+> `describe_type`, `run_query`), write mode (`plan_change` / `apply_change`) with Service Definition changes, custom
+> mutations mode, MCPB bundle. See "Tools that exist" in §5 for what is built and what is only an idea.
 
 ## 1. Goal
 
@@ -221,31 +221,41 @@ experiment only, with the maintainer's approval.
   descriptions were written with those questions in view, so this is optimistic.
 - Schema is downloaded on a profile's first use and kept in memory; restart the server after an XIQ-SE upgrade.
 
-### Curated tools
+### Tools that exist (v0.2.0)
 
-`get_device`, `get_device_vlans`, `list_sites` and most Access Control tools below may turn out unnecessary once the generic
-tools work; decide then.
+The idea of the hybrid pattern holds: the model finds the operation in the schema with BM25 (`search_api`) and then runs
+it (`run_query`, or the plan/apply tools for changes). There are **no per-operation tools**. Registered tools:
 
-### Read-only (`readOnlyHint: true`)
+| Tool                   | Needs                            | What it does                                                                                       |
+| ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `list_profiles`        |                                  | Profiles with host, auth and mode. Connects to nothing.                                            |
+| `check_connection`     |                                  | Login check, XIQ-SE version, roles of the account.                                                 |
+| `search_api`           |                                  | BM25 + synonyms over the profile's own schema; ranked queries and mutations with a query template. |
+| `describe_type`        |                                  | Fields of a type, enum or input.                                                                   |
+| `run_query`            |                                  | One read-only query (allowlist, secret refusal and filter, size cap).                              |
+| `plan_change`          | profile in write mode            | One change from the closed list below: reads the state, shows the plan, returns a one-time token.  |
+| `apply_change`         | profile in write mode            | Sends exactly what was planned (`destructiveHint`).                                                |
+| `plan_custom_mutation` | write mode + custom mutations on | A mutation written by the model, checked and shown; applied with `apply_change`.                   |
 
-| Area           | Tool                                                   | Purpose                                                                       |
-| -------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Network        | `inventory_summary`                                    | Counts by status / family / firmware / site — the "quick inventory" tool      |
-|                | `list_devices`                                         | Filters: site, status, family, firmware, free text; compact table; pagination |
-|                | `get_device`                                           | Details by IP or name                                                         |
-|                | `get_device_vlans`                                     | VLANs / ports of a device                                                     |
-|                | `list_sites`                                           | Site tree                                                                     |
-|                | `export_inventory`                                     | Full inventory to CSV (XLSX optional) in the profile's `outputDir`            |
-| Access Control | `find_end_system`                                      | By MAC / IP / username: groups, custom fields, profile                        |
-|                | `list_end_system_groups`, `get_end_system_group`       | Groups and members                                                            |
-| Workflow       | `list_workflows`, `describe_workflow`, `get_execution` | Read workflow definitions and results                                         |
+Changes in `plan_change` (`src/changes/actions.ts`): add / remove a MAC in an end-system group, `reauthenticate`,
+`rediscover_devices`, `create_archive`, add / remove a VLAN in a Service Definition, `add_service_definition_rows`,
+`remove_l2_service_from_service_definition`. They are a curated list **of changes**, not of read tools: the read side is
+fully generic.
 
-### Write (registered only if a profile has `enableWrites`)
+### Ideas not built (parked or later)
 
-- `plan_change` / `apply_change(token)` (`destructiveHint: true`)
-- Supported changes: add/remove MAC in end-system group, `reauthenticate`, `rediscoverDevices`, `createArchive` (backup), add/remove VLAN in a Service Definition
-- `run_workflow` (roadmap step 12) — treated as write (workflows can do anything), except an allowlist of read-only workflows from config.
-  Waits ~30 s with progress notifications, else returns `executionId` for `get_execution`.
+These appeared in earlier drafts and **do not exist**. Whether they are needed depends on real use of the generic tools.
+
+- Read tools with logic of our own: `inventory_summary`, `list_devices`, `get_device`, `get_device_vlans`, `list_sites`,
+  `export_inventory` (CSV/XLSX in the profile's `outputDir`), `find_end_system`, `list_end_system_groups`,
+  `get_end_system_group` (roadmap step 6/7, parked). `run_query` covers them for now; results over 40 000 characters are
+  cut and there is no export.
+- Workflow tools: `list_workflows`, `describe_workflow`, `get_execution` (read results with `run_query` today) and
+  `run_workflow` (roadmap step 12): treated as a write, waits about 30 s with progress notifications, else returns the
+  `executionId`; an allowlist of read-only workflows comes from `readOnlyWorkflows`.
+- Credential profiles with generated passwords (next section).
+- Prompts (`/inventory-report`, `/troubleshoot-endpoint <mac>`, `/site-overview <site>`, "result of the last run of workflow
+  X") and a `schema.idl` MCP resource.
 
 ### Credential profiles (SNMPv3 / CLI): generated passwords (decision 2026-12-18, not implemented yet)
 
@@ -273,17 +283,12 @@ and keys itself, so they never pass through the model or the chat.
 Concise text for the model + `structuredContent` with `outputSchema`.
 Device/end-system strings (sysName, sysDescr, port descriptions…) are untrusted data — mark them as data, never as instructions.
 
-### Prompts (slash commands) and resources
+### Write mode as built (2026-12-21, extended 2026-12-22)
 
-- Prompts: `/inventory-report`, `/troubleshoot-endpoint <mac>`, `/site-overview <site>`
-- Resource: `schema.idl`
-
-### Write mode as built (2026-12-21)
-
-- Changes go only through `plan_change(profile, change)` → `apply_change(profile, token)`. `change` is a closed list
-  (`add_mac_to_group`, `remove_mac_from_group`, `reauthenticate`, `rediscover_devices`, `create_archive`; at most 20
-  devices per plan), each with a fixed mutation in `src/changes/actions.ts`. The model never writes a mutation, and
-  `run_query` stays read-only in write mode too.
+- Changes go only through `plan_change(profile, change)` → `apply_change(profile, token)` (or `plan_custom_mutation`, see
+  below). `change` is a closed list (listed under "Tools that exist"; at most 20 devices per plan), each with a fixed
+  mutation in `src/changes/actions.ts`. In this mode the model never writes a mutation, and `run_query` stays read-only
+  in write mode too.
 - `plan_change` reads the current state and refuses an unknown or non-MAC group, an unknown device or end system.
 - Group membership comes from `values` of `group` and `allGroups`. On 26.11.10.77 `endSystemInGroups` returned null and
   `GroupInfo.valueCount` 0 for a MAC that was in the group, so neither is used.
@@ -329,7 +334,9 @@ in the list. Two new changes: `remove_vlan_from_service_definition` and `add_vla
   the user approves it, with removal operations blocked. It changes the rule above that the model never writes a mutation,
   so its design goes here first.
 
-### Custom mutations mode (built 2026-12-22, provisional; mock only, not tried on a real instance)
+### Custom mutations mode (built 2026-12-22, provisional)
+
+**DANGER ZONE; supported only with Claude Code (maintainer, 2026-12-22).** No switch in the Claude Desktop form, on purpose.
 
 Stage 2 of the maintainer's order "curated changes first, then free-form". The curated list (above) stays the preferred
 path; this mode covers what it does not, such as the Service Definition gap found at a customer. It **changes the rule

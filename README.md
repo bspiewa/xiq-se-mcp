@@ -4,7 +4,7 @@ Unofficial [MCP](https://modelcontextprotocol.io) server for **ExtremeCloud IQ â
 about your network in plain language: _"Which devices are offline?"_, _"Which firmware runs on the access switches?"_,
 _"Where is this MAC address connected?"_
 
-> **Not affiliated with Extreme Networks.** Early version (0.1). Read-only unless you allow changes.
+> **Not affiliated with Extreme Networks.** Early version (0.2). Read-only unless you allow changes.
 
 ## Install in Claude Desktop
 
@@ -32,7 +32,11 @@ tried yet.
 ## Safety in short
 
 - **Read-only by default.** Changes need the _Allow changes_ switch, and each one is planned first and then needs your
-  approval.
+  approval. A change to a Service Definition is only written to the XIQ-SE database: you push it to the switches yourself
+  (_Configure Device_).
+- **The assistant cannot write its own changes.** The only exception is the **DANGER ZONE** _custom mutations_ mode, off by
+  default, supported only with Claude Code and not offered in the Claude Desktop form (see
+  [How it works](docs/HOW-IT-WORKS.md)). Even there removals are refused and you approve each change.
 - **TLS certificate verification is off by default**, because XIQ-SE usually has a self-signed certificate. On a network
   you do not control, set a CA certificate.
 - **Results go to your AI model provider.** Secret fields are filtered out, but the filter cannot catch every password

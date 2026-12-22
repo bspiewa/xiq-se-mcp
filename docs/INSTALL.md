@@ -28,6 +28,7 @@ node dist/index.js profile add lab --host xiqse.example.com --client-id <your-cl
 node dist/index.js profile add lab --host xiqse.example.com --username <your-user-name>
 
 node dist/index.js profile modify lab --mode write      # or read-only; also --host, --port, --ca-cert, ...
+node dist/index.js profile modify lab --mode write --custom-mutations on   # let the assistant write mutations (see HOW-IT-WORKS)
 node dist/index.js profile list
 node dist/index.js profile test lab
 node dist/index.js profile remove lab

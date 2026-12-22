@@ -1,6 +1,6 @@
 {
   "name": "xiq-se-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial MCP server for ExtremeCloud IQ - Site Engine (XIQ-SE) Northbound Interface. Not affiliated with Extreme Networks.",
   "license": "MIT",
   "type": "module",

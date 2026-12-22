@@ -183,7 +183,7 @@ function registerCustomMutationTool(
     {
       title: "Plan a custom mutation in XIQ-SE",
       description:
-        "Prepare a mutation you wrote yourself, for a change that plan_change cannot do. Changes " +
+        "DANGER ZONE. Prepare a mutation you wrote yourself, for a change that plan_change cannot do. Changes " +
         "nothing. Removals and replacing whole lists are refused; secrets and literal values are " +
         "refused too. The server checks only that the mutation is valid, not what it does in the " +
         "network, so prefer plan_change when it has the change. Use search_api and describe_type to " +

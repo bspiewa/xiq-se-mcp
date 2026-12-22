@@ -84,23 +84,53 @@ sequenceDiagram
 ## Tools
 
 Every tool except `list_profiles` takes a required `profile` argument. `plan_change` and `apply_change` exist only when some profile is in
-write mode; all other tools are read-only.
+write mode, and `plan_custom_mutation` only when some profile also has custom mutations on; all other tools are read-only.
 
-| Tool               | What it does                                                                                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_profiles`    | Lists configured profiles (host, mode). Reads no secrets.                                                                                |
-| `check_connection` | Logs in and reports the XIQ-SE version and the account's roles.                                                                          |
-| `search_api`       | Finds NBI operations for a task described **in English**. Returns ranked queries and, separately, mutations, each with a query template. |
-| `describe_type`    | Shows the fields of a GraphQL type, enum or input.                                                                                       |
-| `run_query`        | Runs one read-only GraphQL query. Values go in `variables`. Refuses mutations, state-changing queries and secret fields.                 |
-| `plan_change`      | Checks the current state and describes one change. Changes nothing and returns a one-time token.                                         |
-| `apply_change`     | Sends the planned change. The token is valid for 10 minutes, once, for the same profile.                                                 |
+| Tool                   | What it does                                                                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_profiles`        | Lists configured profiles (host, mode). Reads no secrets.                                                                                |
+| `check_connection`     | Logs in and reports the XIQ-SE version and the account's roles.                                                                          |
+| `search_api`           | Finds NBI operations for a task described **in English**. Returns ranked queries and, separately, mutations, each with a query template. |
+| `describe_type`        | Shows the fields of a GraphQL type, enum or input.                                                                                       |
+| `run_query`            | Runs one read-only GraphQL query. Values go in `variables`. Refuses mutations, state-changing queries and secret fields.                 |
+| `plan_change`          | Checks the current state and describes one change. Changes nothing and returns a one-time token.                                         |
+| `apply_change`         | Sends the planned change. The token is valid for 10 minutes, once, for the same profile.                                                 |
+| `plan_custom_mutation` | A mutation written by the assistant, checked and shown as a plan; applied with `apply_change`. Off by default.                           |
 
 Large results are cut to about 40 000 characters, and the cut is reported.
 
 ## Making changes
 
 Enable write mode for one profile with `profile modify <name> --mode write` and restart the server. Supported changes:
-add or remove a MAC address in an end-system group, reauthenticate an end system, rediscover devices and archive device
-configurations. Nothing else can be changed: the assistant cannot write its own mutations. It is told to show you the
-plan and wait for your agreement. Switching a profile back with `--mode read-only` blocks changes at once.
+
+- add or remove a MAC address in an end-system group, reauthenticate an end system, rediscover devices, archive device
+  configurations;
+- Service Definitions: add or remove a VLAN, add many rows at once (definition, application, VLAN, L2 service with I-SID;
+  missing parts are created, names that differ are fixed), remove an L2 service and optionally its VLAN.
+
+The assistant is told to show you the plan and wait for your agreement. Switching a profile back with `--mode read-only`
+blocks changes at once.
+
+**Service Definitions are written to the XIQ-SE database only.** The change does not reach the switches until you push the
+Service Definition in the XIQ-SE GUI (_Configure Device_ menu). A VLAN that an L2 service still uses is not removed:
+remove the service first. A change made of several steps (such as adding rows) stops at the first failure and says how
+many steps were applied; plan the same rows again to continue.
+
+### Custom mutations (off by default) — DANGER ZONE
+
+> **DANGER ZONE.** This is the least protected mode: the assistant writes the mutation, and the server can only check its
+> form. **It is supported only with Claude Code** (a profile switched on with the command line). It is not offered in the
+> Claude Desktop extension form and is not tested there. Use it on a lab or with a customer's explicit agreement, and read
+> every plan.
+
+For something the list above cannot do, switch on `profile modify <name> --mode write --custom-mutations on` (you confirm by
+typing the profile name; restart the server). The assistant can then write a mutation itself with `plan_custom_mutation`,
+you read it in the plan and approve it with `apply_change`. The server checks only that the mutation is valid for this
+instance's schema and that it:
+
+- is one mutation, with every value passed as a variable;
+- removes nothing: names such as `delete…` or `remove…`, and values such as `REMOVE`, `REPLACE` or `CLEAR`, are refused;
+- touches no secret field and sends no free-form `Json` value.
+
+It **cannot** tell what the mutation does in your network, so read the plan. `--custom-mutations off` or `--mode read-only`
+turns the mode off at once. The Claude Desktop form has no switch for it, on purpose.

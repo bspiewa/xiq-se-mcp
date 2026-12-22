@@ -111,7 +111,11 @@
       "name": "plan_change",
       "description": "Describe a change without making it (write mode only)."
     },
-    { "name": "apply_change", "description": "Send a planned change (write mode only)." }
+    { "name": "apply_change", "description": "Send a planned change (write mode only)." },
+    {
+      "name": "plan_custom_mutation",
+      "description": "DANGER ZONE, Claude Code only: plan a mutation written by the assistant (profiles with custom mutations on)."
+    }
   ],
   "keywords": ["extreme-networks", "xiq-se", "site-engine", "graphql"],
   "compatibility": {
