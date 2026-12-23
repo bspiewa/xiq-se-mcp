@@ -22,7 +22,9 @@ Only the latest version gets fixes. Problems in XIQ-SE itself should go to Extre
 - **Device data is untrusted.** Names and descriptions read from the network may contain text aimed at the model.
 - **Custom mutations (DANGER ZONE, supported only with Claude Code)** (off by default, per profile) let the assistant write its own mutation. The server refuses removals,
   secrets and literal values, but checks only the form, not the effect: read the plan before you approve it.
-- **The server never deploys to switches.** Even in write mode it only changes the XIQ-SE database; it does not enforce, and it
+- **The server never deploys to switches, with one exception:** a workflow marked in XIQ-SE with
+  the variable `mcpEnabled` = `true` can be started (`run_workflow`), and a workflow can do anything, including changing
+  switches. The server cannot check it. Without a marked workflow, even in write mode it only changes the XIQ-SE database; it does not enforce, and it
   does not call `configureDevice` or the `enforce*` operations (custom mutations mode refuses them by name). You deploy in the XIQ-SE
   GUI, where _Enforce Preview_ shows the current and the target state and lets you choose what to deploy. Write mode can still change
   what XIQ-SE will deploy next time, and some changes act at once (end-system groups and reauthentication in NAC), so read each plan.

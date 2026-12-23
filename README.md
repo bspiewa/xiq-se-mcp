@@ -47,7 +47,8 @@ tried yet.
 - **Read-only by default.** Changes need the _Allow changes_ switch, and each one is planned first and then needs your
   approval. A change to a Service Definition is only written to the XIQ-SE database: you push it to the switches yourself
   (_Configure Device_). Saving a policy domain acts at once on Fabric switches, when NAC authenticates a user.
-- **It never deploys to your switches.** Even in write mode it only changes the XIQ-SE database. It does not enforce and does
+- **It never deploys to your switches**, except through workflows you mark for it in XIQ-SE (a workflow can do anything).
+  Without them, even in write mode it only changes the XIQ-SE database. It does not enforce and does
   not push configuration, so write mode alone cannot break the network. You deploy in the XIQ-SE GUI (_Configure Device_ →
   _Enforce Preview_ shows what will change and lets you pick the parts). Some changes still act at once, e.g. end-system groups and
   reauthentication in NAC, so read each plan.

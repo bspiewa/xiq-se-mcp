@@ -156,6 +156,13 @@ same plan stays, empty).
 > Claude Desktop extension form and is not tested there. Use it on a lab or with a customer's explicit agreement, and read
 > every plan.
 
+**Workflows.** The assistant can start a XIQ-SE workflow and show its result, but only a workflow marked for it: in the
+XIQ-SE GUI add a variable `mcpEnabled` (scope Workflow, type Boolean, value `true`) to the workflow. A built-in workflow
+has to be copied first (right-click, _Save As_). The profile must be in write mode. A workflow is a script and **can change
+your switches**; the server cannot check what it does, so mark only workflows you know, and remember that the mark
+applies to everyone who connects to that XIQ-SE. You see a plan before it starts. The assistant waits up to 45 seconds;
+for a longer run it gives you the execution number. Passwords and keys cannot be passed as inputs.
+
 For something the list above cannot do, switch on `profile modify <name> --mode write --custom-mutations on` (you confirm by
 typing the profile name; restart the server). The assistant can then write a mutation itself with `plan_custom_mutation`,
 you read it in the plan and approve it with `apply_change`. The server checks only that the mutation is valid for this

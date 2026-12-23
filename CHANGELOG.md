@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `plan_change`: `run_workflow` starts a XIQ-SE workflow and returns its result, only for workflows that carry the variable
+  `mcpEnabled` = `true` in XIQ-SE.
 - `plan_change`: `edit_policy_domain` creates a policy domain and adds or modifies its VLANs, services, rules and roles,
   applied with one save.
 - README: the capabilities a read-only account needs.

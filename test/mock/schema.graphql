@@ -19,6 +19,24 @@ type Mutation {
   accessControl: AccessControlMutations
   inventory: InventoryMutations
   policy: PolicyMutations
+  workflows: WorkflowMutations
+}
+
+type WorkflowMutations {
+  startWorkflow(input: StartWorkflowInput!): WorkflowMutationOutput
+}
+
+input StartWorkflowInput {
+  id: Long
+  path: String
+  variables: Json
+}
+
+type WorkflowMutationOutput {
+  status: MutationStatus
+  message: String
+  errorCode: Int
+  executionId: Long
 }
 
 type AccessControlMutations {
@@ -229,6 +247,8 @@ type EndSystem {
 }
 
 type Workflows {
+  allWorkflows(path: String, scope: String): [Workflow]
+  workflow(id: Long!): Workflow
   # Executions that have finished.
   completedExecutions(limit: Int, start: Int): [ExecutionResult]
   # One execution with the results of its activities.
@@ -253,9 +273,47 @@ type ActivityResult {
   message: String
   outputType: String
   output: ObjectScalar
+  deviceResults(limit: Int, start: Int): [DeviceActivityResult]
+}
+
+type DeviceActivityResult {
+  deviceIP: String
+  status: WorkflowStatus
+  message: String
+  output: ObjectScalar
+}
+
+type Workflow {
+  id: Long
+  path: String
+  description: String
+  version: Int
+  enabled: Boolean
+  inputs: [WorkflowInputSection]
+  variables: [VariableDefinition]
+  activities: [WorkflowActivity]
+}
+
+type WorkflowInputSection {
+  inputs: [VariableDefinition]
+}
+
+type VariableDefinition {
+  name: String
+  type: String
+  displayType: String
+  required: Boolean
+  value: String
+}
+
+type WorkflowActivity {
+  name: String
+  activityType: String
 }
 
 enum WorkflowStatus {
+  RUNNING
+  SKIPPED
   SUCCESS
   FAILED
   COMPLETED

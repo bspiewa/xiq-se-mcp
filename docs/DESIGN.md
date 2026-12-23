@@ -317,7 +317,7 @@ curated because it joins several operations. Registered tools:
 
 Changes in `plan_change` (`src/changes/actions.ts`): add / remove a MAC in an end-system group, `reauthenticate`,
 `rediscover_devices`, `create_archive`, add / remove a VLAN in a Service Definition, `add_service_definition_rows`,
-`remove_l2_service_from_service_definition`, `edit_policy_domain`. They are a curated list **of changes**, not of read tools: the read side is
+`remove_l2_service_from_service_definition`, `edit_policy_domain`, `run_workflow`. They are a curated list **of changes**, not of read tools: the read side is
 fully generic.
 
 ### Ideas not built (parked or later)
@@ -328,9 +328,7 @@ These appeared in earlier drafts and **do not exist**. Whether they are needed d
   `export_inventory` (CSV/XLSX into a folder set per profile), `find_end_system`, `list_end_system_groups`,
   `get_end_system_group` (roadmap step 6/7, parked). `run_query` covers them for now; results over 40 000 characters are
   cut and there is no export.
-- Workflow tools: `list_workflows`, `describe_workflow`, `get_execution` (read results with `run_query` today) and
-  `run_workflow` (roadmap step 12): treated as a write, waits about 30 s with progress notifications, else returns the
-  `executionId`; an allowlist of read-only workflows per profile.
+- Workflow read tools: `list_workflows`, `describe_workflow`, `get_execution` (read with `run_query` today).
 - Credential profiles with generated passwords (next section).
 - Prompts (`/inventory-report`, `/troubleshoot-endpoint <mac>`, `/site-overview <site>`, "result of the last run of workflow
   X") and a `schema.idl` MCP resource.
@@ -484,6 +482,48 @@ and roles. Tried in the lab (26.11.10.77) on a temporary domain, see below.
   - a new domain has VLAN 1 "DEFAULT VLAN" and eight classes of service, no services and no roles.
 - **Not tried:** a domain locked by someone else, a newer version in the database at save, what `MODIFY` with other
   traffic types accepts, and whether reads with `fromDatabase: true` leave the server cache alone.
+
+### Running workflows (built 2026-12-23)
+
+`plan_change` action `run_workflow` (`src/changes/workflows.ts`): `workflow` (full path), optional `deviceIp` and
+`variables`.
+
+- **Marker (maintainer's decision, 2026-12-23; replaces a per-profile list in the CLI):** only a workflow with a variable
+  `mcpEnabled` whose value is `true` can be run. It needs a profile in write mode, no further switch. The NBI has no
+  mutation that edits workflows (only `startWorkflow` / `stopWorkflow`), so neither this server nor the model can set the
+  marker. Whoever may edit workflows in XIQ-SE decides, so the marker is shared by everyone who connects to that
+  instance, and an imported workflow can bring it along.
+- **System workflows** cannot be edited; copy one with _Save As_ into _User Workflows_
+  ([documentation](https://emc.extremenetworks.com/content/oneview/docs/tasks/docs/c_workflows.html)). The variable is
+  added in the workflow's _Variables_ tab (nothing selected): scope Workflow, type Boolean, default `true` (done by the
+  maintainer in the lab).
+- **This is the one exception to "No deploying to devices"** above: a marked workflow may change switches.
+  `startWorkflow` and `stopWorkflow` stay refused in custom mutations.
+- **Plan:** reads the workflow (description, version, inputs, activity names). Refuses an unknown or disabled workflow, a
+  variable it does not declare, a secret variable, and a `deviceIp` that is not a managed device (sent as `deviceIP`).
+- **Apply:** stops if the workflow version changed, starts it, then polls the execution every 2 s for up to 45 s (MCP
+  clients give up at about 60 s; no progress notifications). Still running: `PENDING` with the `executionId`. A failed
+  activity or device in a finished execution: `MIXED_RESULTS`. Every activity `SKIPPED`: `NOT_RUN` (a tool error). Outputs are secret-filtered and cut at 2000 characters.
+- **Lab (26.11.10.77, 2026-12-23):** "ExtremePlatform ONE License Report" (no inputs given) started, finished within
+  about 10 s, and its activity outputs came back; its e-mail step fails there (no server), so the result was
+  `MIXED_RESULTS`.
+- **Marker checked in the lab (26.11.10.77, 2026-12-23):** a variable added in the _Variables_ tab comes back in
+  `variables` (not in `inputs`) with its value, and saving raised the workflow's version. The marked report ran through
+  `plan_change` / `apply_change`; an unmarked workflow was refused at planning.
+- **Inputs only:** the model may set declared inputs, not other workflow variables. In the lab a variable such as
+  `const_CHILD_WORKFLOW` could be overridden at start, which would let a run start a different, unmarked workflow.
+- **Lab, _CLI Command Execute with Enable_ (2026-12-24):** with `deviceIp` of a Fabric Engine switch the device went
+  into `devices`. While the workflow allowed Cisco NOS ids only, XIQ-SE skipped the activity and still ended
+  `COMPLETED`; with Fabric Engine added it ran `show isis adjacencies`, matching the switch console. Script output holds
+  the whole CLI session, **including the device profile's enable password** that the script types: the secret filter
+  cannot recognise a bare password. A workflow taking free-form commands amounts to free-form CLI, config included: the
+  marker is then the only gate unless the script itself restricts the commands.
+- **Lab, _Verify Governance_ (2026-12-24):** ran through the MCP. With its `userInput_sanity` = `enable` it does not
+  start its child workflow at all. Outputs of child executions are not part of the parent's result.
+- **Devices:** a workflow that declares `devices` gets `"[<ip>]"` (unquoted list, the format _Verify Governance_ uses to
+  start its child workflow in the lab); any other gets `deviceIP`.
+- The marker gates only this server: a marked workflow may start other workflows that are not marked.
+- **Not verified on a real instance:** passing a device in either form, several devices, and a run longer than the wait. Not built: `stopWorkflow`.
 
 ### Custom mutations mode (built 2026-12-22, provisional)
 
@@ -656,7 +696,7 @@ XIQ-SE, the MCP reads its result) and a write stage (the MCP starts the workflow
 10. MCPB packaging — **bundle built 2026-12-21** (§7), npm publish and release still open (bundle from a production-only install, `npm ci --omit=dev`; per-platform keyring binaries; `manifest.json`; how Desktop-only users without Node add profiles), npm publish with provenance (check that the name `xiq-se-mcp` is free), tag and GitHub Release
 11. Write mode (plan/apply) for initial mutations — **built 2026-12-21** (§5 "Write mode as built"), mutations not yet
     tried on a real instance. Original scope: Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
-12. **Workflows, write stage:** `run_workflow` (`startWorkflow`, `stopWorkflow`) in write mode: the MCP starts a workflow with variables, waits for it (progress notifications) and collects the result through the read tools from step 5. Plan → apply with a token; allowlist of workflows runnable without write mode
+12. **Workflows, write stage:** **built 2026-12-23** as `plan_change` `run_workflow` (§5 "Running workflows"). Not built: `stopWorkflow`, running without write mode
 13. Companion workflows shipped in the repo (CLI show, archived config), see §6
 
 Publishing v0.1 can happen after step 9 (generic tools plus read-only workflow results) or earlier; the repo owner

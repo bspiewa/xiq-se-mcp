@@ -17,7 +17,7 @@ import { graphql, Kind, parse, visit } from "graphql";
 import { generate } from "selfsigned";
 import { parseSchema } from "../../src/schema/load.js";
 import { makeJwt } from "../helpers.js";
-import { CREDENTIAL, DEVICES, END_SYSTEMS, EXECUTIONS, SITES } from "./fixtures.js";
+import { CREDENTIAL, DEVICES, END_SYSTEMS, EXECUTIONS, WORKFLOWS, SITES } from "./fixtures.js";
 import { mockPolicy, policyRoot, type MockPolicy } from "./policy.js";
 
 export const MOCK_CLIENT_ID = "mock-client";
@@ -107,6 +107,9 @@ function serviceDefinitions() {
   ];
   return list;
 }
+
+/** Workflow executions started on any mock; tests set how long they stay "running". */
+export const workflowState = { runningReads: 0, runs: new Map<number, { reads: number }>() };
 
 function rootValue(devices: typeof DEVICES, policy: MockPolicy) {
   const state = groups();
@@ -288,8 +291,28 @@ function rootValue(devices: typeof DEVICES, policy: MockPolicy) {
     workflows: {
       completedExecutions: EXECUTIONS,
       // `Long` is a custom scalar here, so the value may arrive as a string.
-      execution: ({ executionId }: { executionId: number | string }) =>
-        EXECUTIONS.find((e) => e.executionId === Number(executionId)) ?? null,
+      execution: ({ executionId }: { executionId: number | string }) => {
+        const found = EXECUTIONS.find((e) => e.executionId === Number(executionId));
+        if (found) return found;
+        // Started through the mutation below: "running" for the first `runningReads` reads.
+        const run = workflowState.runs.get(Number(executionId));
+        if (!run) return null;
+        const running = run.reads++ < workflowState.runningReads;
+        return {
+          executionId,
+          status: running ? "RUNNING" : "COMPLETED",
+          message: "",
+          activityResults: running ? [] : EXECUTIONS[0]!.activityResults,
+        };
+      },
+      allWorkflows: WORKFLOWS,
+      workflow: ({ id }: { id: number | string }) =>
+        WORKFLOWS.find((w) => w.id === Number(id)) ?? null,
+      startWorkflow: () => {
+        const executionId = 100 + workflowState.runs.size;
+        workflowState.runs.set(executionId, { reads: 0 });
+        return { status: "SUCCESS", message: "", errorCode: 0, executionId };
+      },
     },
   };
 }

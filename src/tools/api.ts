@@ -67,7 +67,7 @@ export function registerApiTools(
         "another language, translate it first (the index is English only). Returns ranked queries " +
         "(and, separately, mutations) with a query template for run_query. Edit the template's " +
         "fields as needed. Workflows are started by id or path: look it up first with " +
-        "workflows.allWorkflows, before workflows.startWorkflow.",
+        "workflows.allWorkflows, then use plan_change with run_workflow.",
       inputSchema: {
         profile: profileParam(instances),
         query: z.string().min(1).describe("What you want to know or do, in English only"),

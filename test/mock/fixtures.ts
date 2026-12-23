@@ -156,3 +156,39 @@ export const SITES = [
 ];
 
 DEVICES[0]!.deviceData.enforceNeeded = true;
+
+export const WORKFLOWS = [
+  {
+    id: 10,
+    path: "/Workflows/Test/Show version",
+    description: "Runs show version.",
+    version: 3,
+    enabled: true,
+    inputs: [
+      {
+        inputs: [
+          { name: "lines", type: "NUMBER", required: false, value: "10" },
+          { name: "password", type: "STRING", required: false, value: PLANTED_SECRETS[2] },
+          { name: "mcpEnabled", type: "BOOLEAN", required: false, value: "true" },
+        ],
+      },
+    ],
+    variables: [
+      { name: "lines" },
+      { name: "password" },
+      { name: "mcpEnabled" },
+      { name: "devices" },
+    ],
+    activities: [{ name: "Run command", activityType: "script" }],
+  },
+  {
+    id: 11,
+    path: "/Workflows/Test/Unmarked",
+    description: "Not for MCP.",
+    version: 1,
+    enabled: true,
+    inputs: [],
+    variables: [{ name: "mcpEnabled", value: "false" }],
+    activities: [],
+  },
+];

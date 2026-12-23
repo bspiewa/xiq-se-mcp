@@ -7,6 +7,7 @@ import type { NbiClient } from "../nbi/client.js";
 import { ChangeRefused, OUTPUT, type PreparedChange } from "./plans.js";
 import { policyChangeSchema, preparePolicyChange } from "./policy.js";
 import { prepareServiceChange, serviceChangeSchemas } from "./service-definitions.js";
+import { prepareWorkflowRun, workflowChangeSchema } from "./workflows.js";
 
 const mac = z
   .string()
@@ -46,6 +47,7 @@ export const changeSchema = z.discriminatedUnion("action", [
   }),
   ...serviceChangeSchemas,
   policyChangeSchema,
+  workflowChangeSchema,
 ]);
 
 export type Change = z.infer<typeof changeSchema>;
@@ -244,5 +246,9 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
       return prepareServiceChange(client, change);
     case "edit_policy_domain":
       return preparePolicyChange(client, change);
+    case "run_workflow": {
+      if (change.deviceIp !== undefined) await readDevices(client, [change.deviceIp]);
+      return prepareWorkflowRun(client, change);
+    }
   }
 }

@@ -32,7 +32,7 @@ const DENIED_OPERATIONS = new Set([
   "network.configureDevice",
   "network.configureDiscoveredDevice",
   "network.globalVariables",
-  "workflows.startWorkflow", // workflows can do anything: roadmap step 12
+  "workflows.startWorkflow", // workflows can do anything: only `run_workflow`, from the allowed list
   "workflows.stopWorkflow",
 ]);
 
