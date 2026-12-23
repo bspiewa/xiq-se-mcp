@@ -21,7 +21,7 @@ import {
 } from "graphql";
 import type { ApiIndex } from "../schema/store.js";
 import { isSecretField, isSecretName } from "../schema/secrets.js";
-import { ChangeRefused } from "./actions.js";
+import { ChangeRefused } from "./plans.js";
 
 const MAX_DOCUMENT_CHARS = 5_000;
 const MAX_VARIABLES_CHARS = 20_000;
@@ -97,19 +97,19 @@ function checkInputType(type: GraphQLNamedType, seen: Set<string>, problems: Set
   }
 }
 
-function checkValues(value: unknown, key: string, problems: Set<string>): void {
+function checkValues(value: unknown, problems: Set<string>): void {
   if (typeof value === "string") {
     if (DESTRUCTIVE_VALUE.test(value))
       problems.add(`the value ${value} removes or replaces entries`);
   } else if (Array.isArray(value)) {
-    for (const item of value) checkValues(item, key, problems);
+    for (const item of value) checkValues(item, problems);
   } else if (value !== null && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
       if (isSecretName(k)) problems.add(`the variable field "${k}" looks like a secret`);
       if (DESTRUCTIVE_KEY.test(k) && !isEmpty(v)) {
         problems.add(`the variable field "${k}" removes or replaces entries`);
       }
-      checkValues(v, k, problems);
+      checkValues(v, problems);
     }
   }
 }
@@ -183,7 +183,7 @@ export function checkMutation(
         const field = types.getFieldDef();
         const parent = types.getParentType();
         if (node.name.value === "status" && parent?.name !== schema.getMutationType()?.name) {
-          selectsStatus = selectsStatus || node.name.value === "status";
+          selectsStatus = true;
         }
         if (field && isSecretField(node.name.value, field.type)) {
           problems.add(`${node.name.value} is a secret field, remove it`);
@@ -202,7 +202,7 @@ export function checkMutation(
     const type = typeFromAST(schema, declared.type as never) as GraphQLInputType | undefined;
     if (type) checkInputType(getNamedType(type), seen, problems);
   }
-  checkValues(variables, "", problems);
+  checkValues(variables, problems);
 
   if (problems.size > 0) throw new ChangeRefused(`Mutation refused: ${[...problems].join("; ")}.`);
   return { resultPath: path, description: known.description };

@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PLAN_TTL_MS, PlanStore } from "../src/changes/plans.js";
-import type { PreparedChange } from "../src/changes/actions.js";
+import type { PreparedChange } from "../src/changes/plans.js";
 import { loadConfig } from "../src/config.js";
 import { Instances, type InstanceSource } from "../src/instances.js";
 import { createServer } from "../src/server.js";
@@ -225,6 +225,9 @@ describe("plan_change and apply_change", () => {
       };
       expect(JSON.stringify(last)).toContain("Staff-I-SID");
       expect(JSON.stringify(last)).toContain('"id":');
+      // A rename must not send vrfId: -1 would unbind the VLAN from its VRF.
+      const renamed = JSON.stringify(mutations().map((m) => m.variables));
+      expect(renamed).toContain('"mutationType":"UPDATE","vlans":[{"vid":100,"name":"Staff"}]');
     });
 
     it("adds rows to an existing definition", async () => {

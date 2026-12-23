@@ -4,14 +4,8 @@
  */
 import { z } from "zod";
 import type { NbiClient } from "../nbi/client.js";
-import {
-  MAX_ROWS,
-  planRemoveL2,
-  planRows,
-  removeL2Schema,
-  rowSchema,
-  runSteps,
-} from "./service-definitions.js";
+import { ChangeRefused, OUTPUT, type PreparedChange } from "./plans.js";
+import { prepareServiceChange, serviceChangeSchemas } from "./service-definitions.js";
 
 const mac = z
   .string()
@@ -22,14 +16,6 @@ const ips = z
   .min(1)
   .max(20)
   .describe("IP addresses of managed devices");
-const definition = z.string().min(1).max(255).describe("Name of the Service Definition");
-const application = z
-  .string()
-  .min(1)
-  .max(255)
-  .optional()
-  .describe("Name of the service application; only needed if several of them contain the VLAN");
-const vid = z.number().int().min(1).max(4094).describe("VLAN ID");
 const reauthenticate = z
   .boolean()
   .optional()
@@ -57,63 +43,10 @@ export const changeSchema = z.discriminatedUnion("action", [
     ips,
     name: z.string().min(1).max(64).describe("Name of the configuration archive"),
   }),
-  z.strictObject({
-    action: z.literal("remove_vlan_from_service_definition"),
-    definition,
-    application,
-    vid,
-  }),
-  removeL2Schema,
-  z.strictObject({
-    action: z.literal("add_service_definition_rows"),
-    rows: z
-      .array(rowSchema)
-      .min(1)
-      .max(MAX_ROWS)
-      .describe(
-        "One row per L2 service. Creates the definition, application, VLAN and L2 service " +
-          "that are missing and fixes names that differ. Removes nothing.",
-      ),
-  }),
-  z.strictObject({
-    action: z.literal("add_vlan_to_service_definition"),
-    definition,
-    application: application.describe("Name of the service application the VLAN goes into"),
-    vid,
-    name: z.string().min(1).max(255).describe("Name of the new VLAN"),
-  }),
+  ...serviceChangeSchemas,
 ]);
 
 export type Change = z.infer<typeof changeSchema>;
-
-/** A change that has been checked against the instance and is ready to be sent. */
-export interface PreparedChange {
-  summary: string;
-  warnings: string[];
-  /** State read before the change, shown to the user. */
-  current: unknown;
-  mutation: string;
-  variables: Record<string, unknown>;
-  /** Where the mutation's `{ status message … }` is in the response. */
-  resultPath: [area: string, field: string];
-  /** Several steps instead of one mutation (ids are known only after earlier steps). */
-  run?: (client: NbiClient) => Promise<{ status: string; message: string; results: unknown }>;
-  /** Said after a successful apply, e.g. what still has to be done by hand. */
-  followUp?: string;
-  /** Written by the model, not built from the closed list: checked again at apply time. */
-  custom?: boolean;
-}
-
-export class ChangeRefused extends Error {
-  override name = "ChangeRefused";
-}
-
-const OUTPUT = "status message errorCode";
-
-/** Stated by the maintainer (2026-12-22): the change lives in the XIQ-SE database only. */
-const SERVICE_DEFINITION_NOTE =
-  "This changes the Service Definition in the XIQ-SE database only, not the switches. " +
-  "An administrator must push it to the switches in the XIQ-SE GUI (Configure Device menu).";
 
 // Group members are read from `values`. On 26.11 `endSystemInGroups` returns null and
 // `GroupInfo.valueCount` returns 0 even for a MAC that is in the group.
@@ -150,114 +83,6 @@ const DEVICE_QUERY =
 interface DeviceState {
   network: {
     device: { id: number | null; ip: string; sysName: string | null; up: boolean | null } | null;
-  };
-}
-
-const SERVICE_DEFINITIONS_QUERY =
-  "query PlanServiceDefinitions { network { allServiceDefinitions { definitionId definitionName status message " +
-  "serviceApplicationConfig { dbId name serviceVlanData { vlanId name vrfId } " +
-  "fabricLocalL2ServiceData { name vlanId isid } } } } }";
-
-interface ServiceApplicationState {
-  dbId: number | string | null;
-  name: string | null;
-  serviceVlanData: { vlanId: number | null; name: string | null; vrfId: number | null }[] | null;
-  fabricLocalL2ServiceData:
-    { name: string | null; vlanId: number | null; isid: number | null }[] | null;
-}
-
-interface ServiceDefinitionState {
-  network: {
-    allServiceDefinitions:
-      | ({
-          definitionId: number | string | null;
-          definitionName: string | null;
-          status: string | null;
-          message: string | null;
-          serviceApplicationConfig: (ServiceApplicationState | null)[] | null;
-        } | null)[]
-      | null;
-  };
-}
-
-/**
- * Find the Service Definition and the service application that holds (or, for an add,
- * will hold) the VLAN, and describe both. Refuses anything ambiguous.
- */
-async function serviceDefinitionState(
-  client: NbiClient,
-  change: { definition: string; application?: string; vid: number },
-  mode: "remove" | "add",
-) {
-  const data = await client.query<ServiceDefinitionState>(SERVICE_DEFINITIONS_QUERY);
-  const found = (data.network.allServiceDefinitions ?? []).filter(
-    (d) => d?.definitionName === change.definition,
-  );
-  const [def, ...extra] = found;
-  if (!def) throw new ChangeRefused(`There is no Service Definition "${change.definition}".`);
-  if (extra.length > 0) {
-    throw new ChangeRefused(`More than one Service Definition is named "${change.definition}".`);
-  }
-  if (def.definitionId === null) {
-    throw new ChangeRefused(`Service Definition "${change.definition}" has no id.`);
-  }
-  const apps = (def.serviceApplicationConfig ?? []).filter((a) => a !== null);
-  const holders = apps.filter((a) =>
-    (a.serviceVlanData ?? []).some((v) => v?.vlanId === change.vid),
-  );
-  const names = (list: ServiceApplicationState[]) => list.map((a) => `"${a.name}"`).join(", ");
-
-  let app: ServiceApplicationState | undefined;
-  if (change.application) {
-    app = apps.find((a) => a.name === change.application);
-    if (!app) {
-      throw new ChangeRefused(
-        `Service Definition "${change.definition}" has no service application ` +
-          `"${change.application}". It has: ${names(apps) || "none"}.`,
-      );
-    }
-  } else if (mode === "remove") {
-    if (holders.length === 0) {
-      throw new ChangeRefused(
-        `No service application of "${change.definition}" has VLAN ${change.vid}.`,
-      );
-    }
-    if (holders.length > 1) {
-      throw new ChangeRefused(
-        `VLAN ${change.vid} is in several service applications (${names(holders)}). Name one.`,
-      );
-    }
-    app = holders[0];
-  }
-  if (!app || app.dbId === null) {
-    throw new ChangeRefused("The service application could not be identified.");
-  }
-  const vlans = (app.serviceVlanData ?? []).flatMap((v) => (v ? [v] : []));
-  const present = vlans.find((v) => v.vlanId === change.vid);
-  if (mode === "remove" && !present) {
-    throw new ChangeRefused(
-      `Service application "${app.name}" of "${change.definition}" has no VLAN ${change.vid}.`,
-    );
-  }
-  if (mode === "add" && present) {
-    throw new ChangeRefused(
-      `VLAN ${change.vid} is already in service application "${app.name}" of "${change.definition}".`,
-    );
-  }
-  const services = (app.fabricLocalL2ServiceData ?? []).flatMap((s) =>
-    s && s.vlanId === change.vid ? [s] : [],
-  );
-  return {
-    definitionId: def.definitionId,
-    appId: app.dbId,
-    current: {
-      definition: change.definition,
-      application: app.name,
-      vlans: vlans.map((v) => ({ vid: v.vlanId, name: v.name })),
-      servicesUsingVlan: services.map((s) => ({ name: s.name, isid: s.isid })),
-    },
-    present,
-    services,
   };
 }
 
@@ -407,93 +232,10 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
         resultPath: ["inventory", "createArchive"],
       };
     }
-    case "remove_vlan_from_service_definition": {
-      const state = await serviceDefinitionState(client, change, "remove");
-      const label = `VLAN ${change.vid} (${state.present?.name ?? "unnamed"})`;
-      // The lab (26.11) removes the VLAN and leaves its L2 services behind, so refuse.
-      if (state.services.length > 0) {
-        throw new ChangeRefused(
-          `${label} is still used by L2 service(s) ${state.services.map((s) => `"${s.name}"`).join(", ")}. ` +
-            "XIQ-SE would remove the VLAN and leave them pointing at nothing. Remove the service first with remove_l2_service_from_service_definition.",
-        );
-      }
-      const warnings = [SERVICE_DEFINITION_NOTE];
-      return {
-        summary: `Remove ${label} from service application "${state.current.application}" of Service Definition "${change.definition}".`,
-        warnings,
-        current: state.current,
-        mutation: `mutation RemoveServiceVlan($input: ServiceDefinitionMutationInput!) { network { updateServiceDefinition(input: $input) { ${OUTPUT} } } }`,
-        variables: {
-          input: {
-            definitionId: state.definitionId,
-            serviceApplicationConfig: {
-              mutationType: "UPDATE",
-              applications: [
-                {
-                  id: state.appId,
-                  vlanConfig: { mutationType: "REMOVE", vlans: [{ vid: change.vid }] },
-                },
-              ],
-            },
-          },
-        },
-        followUp: SERVICE_DEFINITION_NOTE,
-        resultPath: ["network", "updateServiceDefinition"],
-      };
-    }
-    case "add_vlan_to_service_definition": {
-      const state = await serviceDefinitionState(client, change, "add");
-      return {
-        summary: `Add VLAN ${change.vid} (${change.name}) to service application "${state.current.application}" of Service Definition "${change.definition}".`,
-        warnings: [SERVICE_DEFINITION_NOTE],
-        current: state.current,
-        mutation: `mutation AddServiceVlan($input: ServiceDefinitionMutationInput!) { network { updateServiceDefinition(input: $input) { ${OUTPUT} } } }`,
-        variables: {
-          input: {
-            definitionId: state.definitionId,
-            serviceApplicationConfig: {
-              mutationType: "UPDATE",
-              applications: [
-                {
-                  id: state.appId,
-                  vlanConfig: {
-                    mutationType: "ADD",
-                    vlans: [{ vid: change.vid, name: change.name }],
-                  },
-                },
-              ],
-            },
-          },
-        },
-        followUp: SERVICE_DEFINITION_NOTE,
-        resultPath: ["network", "updateServiceDefinition"],
-      };
-    }
-    case "remove_l2_service_from_service_definition": {
-      const plan = await planRemoveL2(client, change);
-      return {
-        summary: `Remove the L2 service with I-SID ${change.isid}${change.removeVlan ? " and its VLAN" : ""} from Service Definition "${change.definition}".`,
-        warnings: [...plan.warnings, SERVICE_DEFINITION_NOTE],
-        current: { steps: plan.descriptions },
-        mutation: `Steps, run in this order and stopped at the first failure:\n${plan.descriptions.map((d, i) => `${i + 1}. ${d}`).join("\n")}`,
-        variables: { change },
-        resultPath: ["network", "updateServiceDefinition"],
-        followUp: SERVICE_DEFINITION_NOTE,
-        run: (c) => runSteps(c, plan.steps),
-      };
-    }
-    case "add_service_definition_rows": {
-      const plan = await planRows(client, change.rows);
-      return {
-        summary: `Add ${change.rows.length} row(s) to Service Definitions in ${plan.steps.length} step(s) (${plan.skipped} already match).`,
-        warnings: [...plan.warnings, SERVICE_DEFINITION_NOTE],
-        current: { steps: plan.descriptions, alreadyMatching: plan.skipped },
-        mutation: `Steps, run in this order and stopped at the first failure:\n${plan.descriptions.map((d, i) => `${i + 1}. ${d}`).join("\n")}`,
-        variables: { rows: change.rows },
-        resultPath: ["network", "updateServiceDefinition"],
-        followUp: SERVICE_DEFINITION_NOTE,
-        run: (c) => runSteps(c, plan.steps),
-      };
-    }
+    case "remove_vlan_from_service_definition":
+    case "add_vlan_to_service_definition":
+    case "remove_l2_service_from_service_definition":
+    case "add_service_definition_rows":
+      return prepareServiceChange(client, change);
   }
 }

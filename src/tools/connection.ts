@@ -47,7 +47,10 @@ export function registerConnectionTools(server: McpServer, instances: Instances)
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      const profiles = instances.list();
+      // `enableWrites` as of now: a profile can be switched to read-only without a restart.
+      const profiles = instances
+        .list()
+        .map((p) => ({ ...p, enableWrites: instances.writesEnabled(p.name) }));
       const lines = profiles.map(
         (p) =>
           `${p.name}: ${p.host}:${p.port} (${p.enableWrites ? "writes ENABLED" : "read-only"})`,
@@ -92,7 +95,7 @@ export function registerConnectionTools(server: McpServer, instances: Instances)
           ...(info.roles ? { roles: info.roles } : {}),
           ...(info.tokenExpiresAt ? { tokenExpiresAt: info.tokenExpiresAt } : {}),
           tlsVerify: config.tls.verify,
-          writesEnabled: config.enableWrites,
+          writesEnabled: instances.writesEnabled(profile),
           latencyMs,
         };
         const lines = [
@@ -100,7 +103,7 @@ export function registerConnectionTools(server: McpServer, instances: Instances)
           version ? `XIQ-SE version: ${version}` : undefined,
           info.roles ? `Token roles: ${info.roles.join(", ")}` : undefined,
           config.tls.verify ? undefined : "TLS certificate verification is OFF.",
-          `Writes: ${config.enableWrites ? "ENABLED" : "disabled"}.`,
+          `Writes: ${instances.writesEnabled(profile) ? "ENABLED" : "disabled"}.`,
         ];
         return ok(lines.filter(Boolean).join("\n"), structured);
       } catch (err) {

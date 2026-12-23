@@ -7,7 +7,6 @@ import { listOperations, queryTemplate } from "../src/schema/operations.js";
 import { redactResult } from "../src/schema/secrets.js";
 import { buildIndex } from "../src/schema/store.js";
 import { dropUnsetVariables } from "../src/schema/variables.js";
-import { createBm25Engine } from "../src/search/bm25.js";
 
 /** Hand-written, with the same quirks as the XIQ-SE file. */
 const SDL = `
@@ -173,7 +172,7 @@ try {
 
 describe.skipIf(!real)("with a downloaded schema.idl", () => {
   it("has a valid template for every runnable query", () => {
-    const { schema: full, operations } = buildIndex(real!, createBm25Engine);
+    const { schema: full, operations } = buildIndex(real!);
     const runnable = [...operations.values()].filter((o) => o.runnable);
     expect(runnable.length).toBeGreaterThan(100);
     for (const op of runnable) {
@@ -182,17 +181,14 @@ describe.skipIf(!real)("with a downloaded schema.idl", () => {
   });
 
   it("finds the expected operation for most evaluation questions", async () => {
-    const index = buildIndex(real!, createBm25Engine);
+    const index = buildIndex(real!);
     const cases = JSON.parse(readFileSync("docs/search-eval.json", "utf8")) as {
       en: string;
       expected: string[];
     }[];
     const misses: string[] = [];
     for (const { en, expected } of cases) {
-      const found = [
-        ...(await index.queries.search(en, 5)),
-        ...(await index.mutations.search(en, 5)),
-      ];
+      const found = [...index.queries.search(en, 5), ...index.mutations.search(en, 5)];
       if (!expected.some((name) => found.includes(name))) misses.push(en);
     }
     console.error(`search eval: ${cases.length - misses.length}/${cases.length}`, misses);

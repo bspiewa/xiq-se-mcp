@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: renaming a VLAN with `add_service_definition_rows` no longer unbinds it from its VRF.
+- Removed the settings `outputDir` (`--output-dir`, `XIQSE_OUTPUT_DIR`) and `readOnlyWorkflows`
+  (`XIQSE_READONLY_WORKFLOWS`): nothing used them. Existing profile files still load.
+- `list_profiles` and `check_connection` show a profile switched back to read-only as read-only.
+- A timeout while reading a large answer is reported as a timeout, not as a protocol error.
+- Code cleanup: Service Definition changes are in one module; the search comparison script is gone.
+
 ## 0.2.0 - 2026-12-22
 
 - `audit_devices`: inventory checks of all or filtered devices (site, location, device type), also against a list of

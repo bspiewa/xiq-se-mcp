@@ -2,13 +2,25 @@
  * BM25: classic keyword ranking. A document scores higher when it contains the
  * query words often, rare words count more, and long documents are penalised.
  */
-import type { SearchDocument, SearchEngine } from "./engine.js";
 import { SYNONYMS } from "./synonyms.js";
 
 const K1 = 1.2;
 const B = 0.75;
 const TITLE_WEIGHT = 3;
 const SYNONYM_WEIGHT = 0.6;
+
+export interface SearchDocument {
+  id: string;
+  /** The most telling text, e.g. the operation name. */
+  title: string;
+  /** Descriptions, argument and type names. */
+  text: string;
+}
+
+export interface SearchEngine {
+  /** Ids of the best matches, best first. */
+  search(query: string, limit: number): string[];
+}
 
 const STOPWORDS = new Set(
   "a all an and are at be by do does for from get how i in is it list me my of on or show that the this to what which who with".split(
@@ -25,7 +37,7 @@ function stem(word: string): string {
 }
 
 /** "deviceBySerialNumber" / "addMACToGroup" → lowercase words. */
-export function tokenize(text: string): string[] {
+function tokenize(text: string): string[] {
   return text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]{2,})([A-Z][a-z]{2,})/g, "$1 $2")
@@ -40,29 +52,20 @@ const synonyms = new Map(
 );
 
 /** Query words with weights: the user's own count fully, synonyms less. */
-export function expand(query: string, useSynonyms = true): Map<string, number> {
+function expand(query: string): Map<string, number> {
   const words = tokenize(query);
   const weights = new Map<string, number>();
-  for (const word of useSynonyms ? words : []) {
+  for (const word of words) {
     for (const extra of synonyms.get(word) ?? []) weights.set(extra, SYNONYM_WEIGHT);
   }
   for (const word of words) weights.set(word, 1);
   return weights;
 }
 
-/** Switches for `scripts/search-eval.ts`; the server uses the defaults. */
-export interface Bm25Options {
-  synonyms?: boolean;
-  titleWeight?: number;
-}
-
-export function createBm25Engine(
-  documents: SearchDocument[],
-  { synonyms: useSynonyms = true, titleWeight = TITLE_WEIGHT }: Bm25Options = {},
-): SearchEngine {
+export function createBm25Engine(documents: SearchDocument[]): SearchEngine {
   const indexed = documents.map(({ id, title, text }) => {
     const titleWords = tokenize(title);
-    const words = [...Array<string[]>(titleWeight).fill(titleWords).flat(), ...tokenize(text)];
+    const words = [...Array<string[]>(TITLE_WEIGHT).fill(titleWords).flat(), ...tokenize(text)];
     const counts = new Map<string, number>();
     for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
     return { id, counts, length: words.length };
@@ -77,8 +80,8 @@ export function createBm25Engine(
   }
 
   return {
-    async search(query, limit) {
-      const weights = [...expand(query, useSynonyms)];
+    search(query, limit) {
+      const weights = [...expand(query)];
       return indexed
         .map((doc) => {
           let score = 0;

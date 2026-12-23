@@ -31,12 +31,10 @@ describe("loadConfig", () => {
       XIQSE_USERNAME: "admin",
       XIQSE_PASSWORD: "pw",
       XIQSE_ENABLE_WRITES: "TRUE",
-      XIQSE_READONLY_WORKFLOWS: " MCP/A , ,MCP/B ",
     });
     expect(config.baseUrl).toBe("https://10.0.0.5:9443");
     expect(config.auth.kind).toBe("basic");
     expect(config.enableWrites).toBe(true);
-    expect(config.readOnlyWorkflows).toEqual(["MCP/A", "MCP/B"]);
     expect(config.auditLogPath).toMatch(/audit-Customer_A\.jsonl$/);
   });
 

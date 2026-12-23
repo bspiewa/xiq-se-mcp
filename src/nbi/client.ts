@@ -144,19 +144,18 @@ export class NbiClient {
       });
 
     let response;
-    let text;
     try {
       response = await get();
       if (response.status === 401) {
         auth.invalidate();
         response = await get();
       }
-      text = await response.text();
     } catch (err) {
       const error = err instanceof NbiError ? err : new NbiError("protocol", String(err));
       await record(auditStatus(error), { error: error.message });
       throw error;
     }
+    const { text } = response;
     if (!response.ok) {
       await record("http_error", { httpStatus: response.status, error: snippet(text) });
       throw new NbiError("http", `Schema download failed: HTTP ${response.status}`, {
@@ -188,7 +187,7 @@ export class NbiClient {
       },
       http,
     );
-    const text = await response.text();
+    const { text } = response;
 
     if (response.status === 401) {
       if (!isRetry) {

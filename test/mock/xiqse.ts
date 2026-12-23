@@ -60,7 +60,10 @@ interface ServiceDefinitionInput {
     applications: {
       id?: number | string;
       name?: string;
-      vlanConfig?: { mutationType: string; vlans: { vid: number; name?: string }[] };
+      vlanConfig?: {
+        mutationType: string;
+        vlans: { vid: number; name?: string; vrfId?: number }[];
+      };
       l2ServiceConfig?: {
         mutationType: string;
         l2Services: {
@@ -174,7 +177,7 @@ function rootValue(devices: typeof DEVICES) {
           }
           const app = def.serviceApplicationConfig.find((a) => a.dbId === Number(id));
           if (!app) return failed("Service application not found");
-          for (const { vid, name: vlanName } of vlanConfig?.vlans ?? []) {
+          for (const { vid, name: vlanName, vrfId } of vlanConfig?.vlans ?? []) {
             const index = app.serviceVlanData.findIndex((v) => v.vlanId === vid);
             const type = vlanConfig?.mutationType;
             if (type === "REMOVE") {
@@ -187,6 +190,8 @@ function rootValue(devices: typeof DEVICES) {
               const vlan = app.serviceVlanData[index];
               if (!vlan) return failed("VLAN not found");
               vlan.name = vlanName ?? vlan.name;
+              // As on XIQ-SE: a field that is not sent keeps its value.
+              vlan.vrfId = vrfId ?? vlan.vrfId;
             }
           }
           for (const service of l2ServiceConfig?.l2Services ?? []) {

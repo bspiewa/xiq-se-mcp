@@ -4,12 +4,6 @@ Project: **xiq-se-mcp** — unofficial open-source MCP server for ExtremeCloud I
 
 **Read `docs/DESIGN.md` first** — it holds all agreed design decisions, verified NBI facts, tool list, roadmap and open questions.
 
-## Current state
-
-- Done: NBI client, audit log, profiles (`src/profiles.ts`, `src/secrets.ts`, `src/cli.ts`, `src/instances.ts`), tools `list_profiles`, `check_connection`, `search_api`, `describe_type`, `run_query`, `plan_change`, `apply_change` (write mode, `docs/DESIGN.md` §5; tried on the lab 26.11 except a standalone `reauthenticate`).
-- Next: MCPB packaging, then security review, commit and publish — see `docs/DESIGN.md` §8.
-- Work directly on `main` for now (maintainer's decision, 2026-12-17). Commit or push only when asked.
-
 ## Commands
 
 - `npm run build | test | lint | typecheck | format`; `npm run dev` starts the server from source.
@@ -17,6 +11,7 @@ Project: **xiq-se-mcp** — unofficial open-source MCP server for ExtremeCloud I
 
 ## Ground rules
 
+- Work directly on `main` for now (maintainer's decision, 2026-12-17). Commit or push only when asked.
 - Everything in the repo (code, identifiers, comments, docs, commit messages) is in **English**.
 - TypeScript (strict mode, ESM) on Node.js LTS ≥20, package manager **npm**. `src/` layout, build to `dist/`.
 - MCP: official `@modelcontextprotocol/sdk`, stdio transport, `zod` schemas. HTTP: `fetch` and `Agent` from the `undici` package (not Node's global `fetch`, see `src/nbi/http.ts`).

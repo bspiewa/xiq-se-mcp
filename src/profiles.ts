@@ -19,10 +19,8 @@ const common = {
   port: z.number().int().min(1).max(65535).default(8443),
   tlsVerify: z.boolean().default(false),
   caCert: z.string().optional(),
-  outputDir: z.string().optional(),
   enableWrites: z.boolean().default(false),
   customMutations: z.boolean().default(false),
-  readOnlyWorkflows: z.array(z.string()).default([]),
 };
 
 /** `strictObject` rejects unknown keys, so a secret pasted into the file is an error. */
@@ -55,6 +53,16 @@ export function profilesPath(env: Record<string, string | undefined> = process.e
   return expandPath(env.XIQSE_PROFILES_FILE || join(homedir(), ".xiq-se-mcp", "profiles.json"));
 }
 
+/** Version 0.2.0 and older wrote these settings; nothing used them. */
+function dropRemovedSettings(json: unknown): unknown {
+  const file = json as { profiles?: Record<string, Record<string, unknown> | null> } | null;
+  for (const profile of Object.values(file?.profiles ?? {})) {
+    delete profile?.outputDir;
+    delete profile?.readOnlyWorkflows;
+  }
+  return json;
+}
+
 /** Read all profiles; a missing file means there are none yet. */
 export function readProfiles(path: string): Map<string, Profile> {
   let text: string;
@@ -70,7 +78,7 @@ export function readProfiles(path: string): Map<string, Profile> {
   } catch (err) {
     throw new ConfigError(`${path} is not valid JSON: ${(err as Error).message}`);
   }
-  const parsed = FileSchema.safeParse(json);
+  const parsed = FileSchema.safeParse(dropRemovedSettings(json));
   if (!parsed.success) throw new ConfigError(`Invalid ${path}: ${describe(parsed.error)}`);
   return new Map(Object.entries(parsed.data.profiles));
 }
@@ -95,7 +103,7 @@ export function profileConfig(
     profile.auth === "oauth"
       ? { XIQSE_CLIENT_ID: profile.clientId, XIQSE_CLIENT_SECRET: secret }
       : { XIQSE_USERNAME: profile.username, XIQSE_PASSWORD: secret };
-  const config = loadConfig({
+  return loadConfig({
     XIQSE_HOST: profile.host,
     XIQSE_PORT: String(profile.port),
     XIQSE_LABEL: name,
@@ -103,14 +111,12 @@ export function profileConfig(
     ...credentials,
     XIQSE_TLS_VERIFY: String(profile.tlsVerify),
     XIQSE_CA_CERT: profile.caCert,
-    XIQSE_OUTPUT_DIR: profile.outputDir,
     XIQSE_ENABLE_WRITES: String(profile.enableWrites),
     XIQSE_CUSTOM_MUTATIONS: String(profile.customMutations),
     // Process-wide settings still come from the environment.
     XIQSE_LOG_LEVEL: env.XIQSE_LOG_LEVEL,
     XIQSE_TIMEOUT_MS: env.XIQSE_TIMEOUT_MS,
   });
-  return { ...config, readOnlyWorkflows: profile.readOnlyWorkflows };
 }
 
 export async function loadProfileConfig(

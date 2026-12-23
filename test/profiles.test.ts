@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runProfileCommand } from "../src/cli.js";
 import { ConfigError } from "../src/config.js";
@@ -98,6 +98,20 @@ describe("profiles file", () => {
     expect(() => readProfiles(path)).toThrow(/password/);
   });
 
+  it("still loads a file with settings that were removed after 0.2.0", () => {
+    const { path: nested } = setup();
+    const path = nested.replace(/sub.profiles\.json$/, "profiles.json");
+    const lab = {
+      auth: "basic",
+      host: "x",
+      username: "u",
+      outputDir: "/tmp",
+      readOnlyWorkflows: [],
+    };
+    writeFileSync(path, JSON.stringify({ profiles: { lab } }));
+    expect(readProfiles(path).get("lab")).not.toHaveProperty("readOnlyWorkflows");
+  });
+
   it("builds a config named after the profile and reports a missing secret", async () => {
     const profile = parseProfile("lab", { auth: "oauth", clientId: "id", host: "x" });
     const secrets = new MemorySecretStore();
@@ -176,18 +190,16 @@ describe("profile modify", () => {
 
   it("changes other fields at once and keeps the rest", async () => {
     const { path, modify } = await setupModify();
-    await modify(["--port", "9443", "--tls-verify", "--output-dir", "/tmp/out", "--no-check"]);
+    await modify(["--port", "9443", "--tls-verify", "--no-check"]);
     expect(readProfiles(path).get("lab")).toMatchObject({
       host: "xiqse.test",
       username: "root",
       port: 9443,
       tlsVerify: true,
-      outputDir: resolve("/tmp/out"),
     });
-    await modify(["--clear-output-dir", "--no-tls-verify", "--no-check"]);
+    await modify(["--no-tls-verify", "--no-check"]);
     const cleared = readProfiles(path).get("lab");
     expect(cleared).toMatchObject({ tlsVerify: false });
-    expect(cleared).not.toHaveProperty("outputDir");
   });
 
   it("switching to an OAuth client asks for a new secret", async () => {

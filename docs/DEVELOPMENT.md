@@ -10,7 +10,7 @@ npm test
 ```
 
 Layout: `src/nbi/` (HTTP, auth, client), `src/schema/` (parsing, index, guard, secret filter, size cap),
-`src/search/` (BM25 and synonyms), `src/tools/` (MCP tools), `src/profiles.ts`, `src/secrets.ts`, `src/cli.ts`,
+`src/search/` (BM25 and synonyms), `src/changes/` (write mode), `src/inventory/` (device audit), `src/tools/` (MCP tools), `src/profiles.ts`, `src/secrets.ts`, `src/cli.ts`,
 `src/audit.ts`.
 
 `npm run mcpb` builds the Claude Desktop bundle in `build/`.
@@ -28,13 +28,8 @@ flowchart TB
         r1["Every runnable query has a valid template"]
         r2["Search finds the expected operation<br/>for the dev question set"]
     end
-    subgraph eval["Offline evaluation: scripts/search-eval.ts"]
-        e1["Dev set: 35 questions"]
-        e2["Held-out set: 80 questions"]
-        e3["docs/search-eval-results.md<br/>R@1 / R@3 / R@5 / MRR, EN and PL"]
-    end
     lab["Lab XIQ-SE<br/>(manual checks)"]
-    unit --> reg --> eval --> lab
+    unit --> reg --> lab
 ```
 
 ### Unit tests
@@ -69,25 +64,10 @@ With the schema present, `npm test` additionally checks that:
 
 ### Search evaluation
 
-`scripts/search-eval.ts` compares search methods offline on two question sets, each question with the operation(s) that
-count as correct:
-
-- [search-eval.json](search-eval.json): 35 questions, used while tuning the synonyms and descriptions
-  (optimistic);
-- [search-eval-heldout.json](search-eval-heldout.json): 80 questions the synonyms were **not** written
-  for, the honest measure. Each is tagged with a type (e.g. `vague`).
-
-```bash
-npx tsx scripts/search-eval.ts [path/to/schema.idl]
-```
-
-It writes [search-eval-results.md](search-eval-results.md) with recall at 1, 3 and 5, MRR, the share of
-questions with no result, and a breakdown by question type, in English and Polish. The first run downloads two
-embedding models for comparison (`@huggingface/transformers`, a devDependency). The server itself never loads or
-downloads a model. The current choice, BM25 with synonyms, finds the right operation in the top 5 for 79% of
-held-out English questions; the reasoning is in [DESIGN.md](DESIGN.md) §5.
-
-To add a regression case, append `{ "en": "...", "pl": "...", "expected": ["network.devices"], "kind": "query" }` to the
-held-out file (the operation names come from `search_api` or `describe_type`) and re-run the script.
+BM25 with synonyms was chosen on 2026-12-17 after an offline comparison with embedding models: it finds the right
+operation in the top 5 for 79% of held-out English questions. The reasoning is in [DESIGN.md](DESIGN.md) §5, the numbers
+in [search-eval-results.md](search-eval-results.md). To add a regression case, append
+`{ "en": "...", "pl": "...", "expected": ["network.devices"] }` to [search-eval.json](search-eval.json) (the operation
+names come from `search_api` or `describe_type`).
 
 See [DESIGN.md](DESIGN.md) for decisions, verified NBI facts and the roadmap.

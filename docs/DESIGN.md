@@ -200,8 +200,9 @@ that the synonym dictionary was not written for; right operation in the top 5:
 | `multilingual-e5-small`          | 75%     | 63%    |
 | RRF of BM25 and e5 (rank fusion) | 83%     | 66%    |
 
-The script, the `@huggingface/transformers` devDependency and the eval sets stay, so the comparison can be repeated.
-Neither the library nor a model is part of the package: a server model would have to ship inside it (downloading at
+The comparison script and its `@huggingface/transformers` devDependency were removed on 2026-12-23, after the decision
+(they are in the git history up to 0.2.0); the question sets and results stay in `docs/`. Neither the library nor a model
+was ever part of the package: a server model would have to ship inside it (downloading at
 runtime would break "talks only to XIQ-SE" and fail on isolated networks). The two models were downloaded for the local
 experiment only, with the maintainer's approval.
 
@@ -216,9 +217,8 @@ experiment only, with the maintainer's approval.
   `VariableDefinition` pairs and `InvArchive.getConfigFile` (may return a device configuration). Nested fields with
   arguments named like setters (`Workflow.setNetworkGroups`) are refused.
 - Results over 40 000 characters: the longest lists are cut and the cut is reported. No export yet.
-- Search engine behind `SearchEngine` (`src/search/engine.ts`), passed to `SchemaStore` as a factory. Current:
-  BM25 + synonyms, 34/35 on `docs/search-eval.json` (English; queries and mutations, top 5 each). Synonyms and own
-  descriptions were written with those questions in view, so this is optimistic.
+- Search is `src/search/bm25.ts`: BM25 + synonyms, 34/35 on `docs/search-eval.json` (English; queries and mutations,
+  top 5 each). Synonyms and own descriptions were written with those questions in view, so this is optimistic.
 - Schema is downloaded on a profile's first use and kept in memory; restart the server after an XIQ-SE upgrade.
 
 ### Tools that exist (v0.2.0)
@@ -249,12 +249,12 @@ fully generic.
 These appeared in earlier drafts and **do not exist**. Whether they are needed depends on real use of the generic tools.
 
 - Further read tools with logic of our own: `inventory_summary`, `list_devices`, `get_device`, `get_device_vlans`, `list_sites`,
-  `export_inventory` (CSV/XLSX in the profile's `outputDir`), `find_end_system`, `list_end_system_groups`,
+  `export_inventory` (CSV/XLSX into a folder set per profile), `find_end_system`, `list_end_system_groups`,
   `get_end_system_group` (roadmap step 6/7, parked). `run_query` covers them for now; results over 40 000 characters are
   cut and there is no export.
 - Workflow tools: `list_workflows`, `describe_workflow`, `get_execution` (read results with `run_query` today) and
   `run_workflow` (roadmap step 12): treated as a write, waits about 30 s with progress notifications, else returns the
-  `executionId`; an allowlist of read-only workflows comes from `readOnlyWorkflows`.
+  `executionId`; an allowlist of read-only workflows per profile.
 - Credential profiles with generated passwords (next section).
 - Prompts (`/inventory-report`, `/troubleshoot-endpoint <mac>`, `/site-overview <site>`, "result of the last run of workflow
   X") and a `schema.idl` MCP resource.
@@ -325,13 +325,17 @@ in the list. Two new changes: `remove_vlan_from_service_definition` and `add_vla
   enough, because XIQ-SE gives the id of a new definition or application only after creating it, so `apply_change` runs the
   steps one by one (`PreparedChange.run`), reads the ids again after each creation and stops at the first failure
   (`MIXED_RESULTS` / `ERROR`, saying how many steps were applied). Entries that already match are skipped, so planning the
-  same rows again continues where it stopped. Nothing is removed. VLANs are sent with `vrfId: -1`, as the workflow does.
+  same rows again continues where it stopped. Nothing is removed. New VLANs are sent with `vrfId: -1`, as the workflow does; a rename sends no `vrfId`.
 - **Verified in the lab (26.11.10.77, 2026-12-22):** creating a definition, an application, VLANs and L2 services works
   step by step (the definition `MCP_TEST` was created for this). XIQ-SE adds VLAN 1 "Default" to every new application.
   `REMOVE` matches the VLAN by `vid` alone. **A VLAN used by an L2 service is removed anyway and the service stays behind**,
   so the plan now refuses that removal. **Renaming a VLAN gives its L2 services new database ids** (1 became 7) and keeps
   the old service name, so `apply_change` reads the service id again just before an L2 `UPDATE`; the rename of the
   service then works in the same apply (checked in the lab).
+- **VRF binding and `UPDATE` (lab, 26.11.10.77, 2026-12-23, temporary definition `mcp-vrf-test`, removed afterwards):** a
+  VLAN `UPDATE` with `vrfId: -1` unbinds the VLAN from its VRF; without `vrfId` the binding stays. The other VLAN
+  settings that were set (DHCP snooping, ARP inspection, virtual routing and its address) stayed as well. So a rename
+  sends only `vid` and `name`. The same applies to a custom mutation: leave `vrfId` out unless the VRF has to change.
 - Planned next (maintainer's order, 2026-12-22): a separate mode, off by default, in which the model prepares any mutation and
   the user approves it, with removal operations blocked. It changes the rule above that the model never writes a mutation,
   so its design goes here first.
@@ -467,10 +471,10 @@ Managed with `xiq-se-mcp profile add | modify | list | test | remove`. `add` pro
 checks the login and saves only if it works (`--no-check` skips the check). Restart the MCP server after a change.
 
 - `~/.xiq-se-mcp/profiles.json` (or `XIQSE_PROFILES_FILE`): host, port, auth type, client ID / username, TLS,
-  `outputDir`, `enableWrites`, `readOnlyWorkflows`. Unknown keys are rejected, so a secret cannot be put there by mistake.
+  `enableWrites`, `customMutations`. Unknown keys are rejected, so a secret cannot be put there by mistake.
 - Secret: OS credential store (Keychain / Credential Manager / Secret Service) via `@napi-rs/keyring`, service
   `xiq-se-mcp`, account = profile name. Read on first use of the profile; a failure affects only that profile.
-- Profile names are lowercase, because they are also file names (audit log, output folder).
+- Profile names are lowercase, because they are also file names (audit log).
 - On macOS the Keychain may ask for permission when a different Node binary (e.g. the one in Claude Desktop) reads the secret.
 
 With profiles, only `XIQSE_LOG_LEVEL`, `XIQSE_TIMEOUT_MS` and `XIQSE_PROFILES_FILE` are read from the environment.
@@ -485,9 +489,7 @@ Used when `XIQSE_HOST` is set; the profiles file is then ignored. Used by the Cl
 | `XIQSE_CLIENT_ID`, `XIQSE_CLIENT_SECRET` | OAuth client credentials                                              |
 | `XIQSE_AUTH`                             | `oauth` or `basic`; unset: `basic` if a username and no client ID     |
 | `XIQSE_LABEL`                            | Instance label shown in every result (avoid mixing customers)         |
-| `XIQSE_OUTPUT_DIR`                       | Per-customer working folder for exports                               |
 | `XIQSE_ENABLE_WRITES`                    | `false` by default                                                    |
-| `XIQSE_READONLY_WORKFLOWS`               | Allowlist of workflow paths runnable without write mode               |
 | `XIQSE_CA_CERT`                          | Optional CA (PEM path) to verify TLS; implies verification            |
 | `XIQSE_TLS_VERIFY`                       | `false` by default; `true` verifies against system CAs                |
 | `XIQSE_AUDIT_LOG`                        | Path of JSONL audit log (default `~/.xiq-se-mcp/audit-<label>.jsonl`) |
@@ -531,7 +533,7 @@ XIQ-SE, the MCP reads its result) and a write stage (the MCP starts the workflow
 10. MCPB packaging — **bundle built 2026-12-21** (§7), npm publish and release still open (bundle from a production-only install, `npm ci --omit=dev`; per-platform keyring binaries; `manifest.json`; how Desktop-only users without Node add profiles), npm publish with provenance (check that the name `xiq-se-mcp` is free), tag and GitHub Release
 11. Write mode (plan/apply) for initial mutations — **built 2026-12-21** (§5 "Write mode as built"), mutations not yet
     tried on a real instance. Original scope: Include a way to switch a profile's working mode to write (allow mutations and the state-changing queries listed in §4, e.g. policy `openDomain`/`closeDomain`) and back to read-only; the switch must be explicit and per profile, never implicit
-12. **Workflows, write stage:** `run_workflow` (`startWorkflow`, `stopWorkflow`) in write mode: the MCP starts a workflow with variables, waits for it (progress notifications) and collects the result through the read tools from step 5. Plan → apply with a token; allowlist of workflows runnable without write mode (`readOnlyWorkflows`)
+12. **Workflows, write stage:** `run_workflow` (`startWorkflow`, `stopWorkflow`) in write mode: the MCP starts a workflow with variables, waits for it (progress notifications) and collects the result through the read tools from step 5. Plan → apply with a token; allowlist of workflows runnable without write mode
 13. Companion workflows shipped in the repo (CLI show, archived config), see §6
 
 Publishing v0.1 can happen after step 9 (generic tools plus read-only workflow results) or earlier; the repo owner

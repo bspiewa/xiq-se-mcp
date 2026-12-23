@@ -35,7 +35,6 @@ Options for add (the client secret / password is prompted for):
   --port <port>        default 8443
   --ca-cert <path>     verify TLS against this CA (PEM)
   --tls-verify         verify TLS against the system CAs
-  --output-dir <path>  folder for exports
   --enable-writes      allow changes on this instance
   --replace            overwrite an existing profile
   --no-check           save without checking the login (e.g. VPN is down)
@@ -44,11 +43,11 @@ Options for modify (change only what you give; the rest stays as it is):
   --mode <write|read-only>  allow or forbid changes on this instance
   --custom-mutations <on|off>  let the model write its own mutations for you to approve
                        (removals are refused; needs --mode write; off by default)
-  --host, --port, --ca-cert, --output-dir   as for add
+  --host, --port, --ca-cert                 as for add
   --client-id <id> | --username <user>      change the account (switching between the
                        two kinds asks for a new secret)
   --tls-verify | --no-tls-verify            turn certificate verification on or off
-  --clear-ca-cert | --clear-output-dir      remove the setting
+  --clear-ca-cert                           remove the setting
   --change-secret      prompt for a new client secret / password
   --yes                do not ask to confirm --mode write or --custom-mutations on
   --no-check           save without checking the login
@@ -108,7 +107,6 @@ function parse(args: string[]) {
         username: { type: "string" },
         "ca-cert": { type: "string" },
         "tls-verify": { type: "boolean" },
-        "output-dir": { type: "string" },
         "enable-writes": { type: "boolean" },
         replace: { type: "boolean" },
         "no-check": { type: "boolean" },
@@ -116,7 +114,6 @@ function parse(args: string[]) {
         "custom-mutations": { type: "string" },
         "no-tls-verify": { type: "boolean" },
         "clear-ca-cert": { type: "boolean" },
-        "clear-output-dir": { type: "boolean" },
         "change-secret": { type: "boolean" },
         yes: { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -142,7 +139,6 @@ function profileFromOptions(name: string, options: Options): Profile {
     tlsVerify: options["tls-verify"],
     // Absolute paths: the server may later start in a different folder.
     caCert: options["ca-cert"] && expandPath(options["ca-cert"]),
-    outputDir: options["output-dir"] && expandPath(options["output-dir"]),
     enableWrites: options["enable-writes"],
   });
 }
@@ -163,9 +159,6 @@ function modifyProfile(
     fail("Give --tls-verify or --no-tls-verify, not both.");
   if (options["ca-cert"] !== undefined && options["clear-ca-cert"])
     fail("Give --ca-cert or --clear-ca-cert, not both.");
-  if (options["output-dir"] !== undefined && options["clear-output-dir"]) {
-    fail("Give --output-dir or --clear-output-dir, not both.");
-  }
   if (mode !== undefined && mode !== "write" && mode !== "read-only") {
     fail(`--mode must be "write" or "read-only", not "${mode}".`);
   }
@@ -191,9 +184,6 @@ function modifyProfile(
   if (options["no-tls-verify"]) set("tlsVerify", false, true);
   if (options["ca-cert"] !== undefined) set("caCert", expandPath(options["ca-cert"]), true);
   if (options["clear-ca-cert"]) set("caCert", undefined, true);
-  if (options["output-dir"] !== undefined)
-    set("outputDir", expandPath(options["output-dir"]), false);
-  if (options["clear-output-dir"]) set("outputDir", undefined, false);
   if (mode !== undefined) set("enableWrites", mode === "write", false);
   if (custom !== undefined) set("customMutations", custom === "on", false);
   // Without writes the switch means nothing; keep the file from saying otherwise.

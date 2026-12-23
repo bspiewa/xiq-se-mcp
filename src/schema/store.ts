@@ -4,8 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { getNamedType, type GraphQLSchema } from "graphql";
-import { createBm25Engine } from "../search/bm25.js";
-import type { SearchEngine, SearchEngineFactory } from "../search/engine.js";
+import { createBm25Engine, type SearchEngine } from "../search/bm25.js";
 import type { ToolContext } from "../tools/context.js";
 import { parseSchema } from "./load.js";
 import { listOperations, type Operation } from "./operations.js";
@@ -18,11 +17,11 @@ export interface ApiIndex {
   mutations: SearchEngine;
 }
 
-export function buildIndex(sdl: string, createEngine: SearchEngineFactory): ApiIndex {
+export function buildIndex(sdl: string): ApiIndex {
   const schema = parseSchema(sdl);
   const operations = listOperations(schema);
   const engine = (kind: Operation["kind"]) =>
-    createEngine(
+    createBm25Engine(
       operations
         .filter((op) => op.kind === kind)
         .map((op) => ({
@@ -47,8 +46,6 @@ export class SchemaStore {
   private readonly byContext = new WeakMap<ToolContext, Promise<ApiIndex>>();
   private readonly byHash = new Map<string, ApiIndex>();
 
-  constructor(private readonly createEngine: SearchEngineFactory = createBm25Engine) {}
-
   get(ctx: ToolContext): Promise<ApiIndex> {
     let index = this.byContext.get(ctx);
     if (!index) {
@@ -68,7 +65,7 @@ export class SchemaStore {
       .digest("hex");
     let index = this.byHash.get(hash);
     if (!index) {
-      index = buildIndex(sdl, this.createEngine);
+      index = buildIndex(sdl);
       this.byHash.set(hash, index);
     }
     return index;

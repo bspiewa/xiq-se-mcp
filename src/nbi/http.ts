@@ -6,7 +6,7 @@
  * but the global one bundles its own undici version and does not reliably
  * accept an `Agent` from a different version — which we need for TLS options.
  */
-import { Agent, fetch, type Dispatcher, type RequestInit, type Response } from "undici";
+import { Agent, fetch, type Dispatcher, type RequestInit } from "undici";
 import type { TlsConfig } from "../config.js";
 import { NbiError } from "./errors.js";
 
@@ -69,13 +69,15 @@ export async function httpRequest(
   url: string,
   init: RequestInit,
   options: HttpOptions,
-): Promise<Response> {
+): Promise<{ status: number; ok: boolean; text: string }> {
   try {
-    return await fetch(url, {
+    const response = await fetch(url, {
       ...init,
       dispatcher: options.dispatcher,
       signal: AbortSignal.timeout(options.timeoutMs),
     });
+    // Read the body here, so a timeout or broken connection halfway gets the same message.
+    return { status: response.status, ok: response.ok, text: await response.text() };
   } catch (err) {
     if (err instanceof Error && err.name === "TimeoutError") {
       throw new NbiError("timeout", `XIQ-SE did not answer within ${options.timeoutMs} ms`, {

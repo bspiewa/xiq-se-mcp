@@ -160,7 +160,7 @@ export class OAuthClientCredentials implements AuthProvider {
         http,
       );
       httpStatus = response.status;
-      const text = await response.text();
+      const { text } = response;
 
       if (response.status === 401 || response.status === 403) {
         throw new NbiError("auth", `XIQ-SE rejected the OAuth client (HTTP ${response.status})`, {

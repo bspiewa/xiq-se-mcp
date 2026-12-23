@@ -78,13 +78,13 @@ export function registerApiTools(
     async ({ profile, query }) => {
       try {
         const { index } = await load(profile);
-        const hits = async (ids: Promise<string[]>) =>
-          (await ids).flatMap((id) => {
+        const hits = (ids: string[]) =>
+          ids.flatMap((id) => {
             const op = index.operations.get(id);
             return op ? [toHit(op)] : [];
           });
-        const queries = await hits(index.queries.search(query, 5));
-        const mutations = await hits(index.mutations.search(query, 3));
+        const queries = hits(index.queries.search(query, 5));
+        const mutations = hits(index.mutations.search(query, 3));
         const text = [
           `[${profile}] Queries:`,
           ...queries.map((h) => hitText(h, h.runnable ? "" : " (NOT runnable: not read-only)")),

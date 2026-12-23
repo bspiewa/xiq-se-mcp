@@ -3,7 +3,31 @@
  * A token works once, only for the profile it was planned for, and expires.
  */
 import { randomUUID } from "node:crypto";
-import type { PreparedChange } from "./actions.js";
+import type { NbiClient } from "../nbi/client.js";
+
+/** A change that has been checked against the instance and is ready to be sent. */
+export interface PreparedChange {
+  summary: string;
+  warnings: string[];
+  /** State read before the change, shown to the user. */
+  current: unknown;
+  mutation: string;
+  variables: Record<string, unknown>;
+  /** Where the mutation's `{ status message … }` is in the response. */
+  resultPath: [area: string, field: string];
+  /** Several steps instead of one mutation (ids are known only after earlier steps). */
+  run?: (client: NbiClient) => Promise<{ status: string; message: string; results: unknown }>;
+  /** Said after a successful apply, e.g. what still has to be done by hand. */
+  followUp?: string;
+  /** Written by the model, not built from the closed list: checked again at apply time. */
+  custom?: boolean;
+}
+
+export class ChangeRefused extends Error {
+  override name = "ChangeRefused";
+}
+
+export const OUTPUT = "status message errorCode";
 
 export const PLAN_TTL_MS = 10 * 60_000;
 

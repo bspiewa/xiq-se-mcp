@@ -38,12 +38,10 @@ export interface Config {
   label: string;
   auth: AuthConfig;
   tls: TlsConfig;
-  outputDir: string;
   auditLogPath: string;
   enableWrites: boolean;
   /** Lets the model prepare free-form mutations (docs/DESIGN.md §5). Needs `enableWrites`. */
   customMutations: boolean;
-  readOnlyWorkflows: string[];
   logLevel: LogLevel;
   /** Timeout for a single HTTP request to XIQ-SE. */
   requestTimeoutMs: number;
@@ -94,11 +92,9 @@ const EnvSchema = z.object({
   XIQSE_PASSWORD: optionalSecret,
   XIQSE_TLS_VERIFY: boolFlag(false),
   XIQSE_CA_CERT: optionalString,
-  XIQSE_OUTPUT_DIR: optionalString,
   XIQSE_AUDIT_LOG: optionalString,
   XIQSE_ENABLE_WRITES: boolFlag(false),
   XIQSE_CUSTOM_MUTATIONS: boolFlag(false),
-  XIQSE_READONLY_WORKFLOWS: optionalString,
   XIQSE_LOG_LEVEL: optionalString.pipe(z.enum(["debug", "info", "warn", "error"]).default("info")),
   XIQSE_TIMEOUT_MS: optionalString
     .transform((v) => (v === undefined ? 30_000 : Number(v)))
@@ -180,9 +176,6 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   const label = env.XIQSE_LABEL ?? host;
 
-  const outputDir = expandPath(
-    env.XIQSE_OUTPUT_DIR ?? join(homedir(), "xiq-se-mcp", fileSafe(label)),
-  );
   const auditLogPath = expandPath(
     env.XIQSE_AUDIT_LOG ?? join(homedir(), ".xiq-se-mcp", `audit-${fileSafe(label)}.jsonl`),
   );
@@ -194,14 +187,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     label,
     auth: buildAuth(env),
     tls: buildTls(env),
-    outputDir,
     auditLogPath,
     enableWrites: env.XIQSE_ENABLE_WRITES,
     customMutations: env.XIQSE_ENABLE_WRITES && env.XIQSE_CUSTOM_MUTATIONS,
-    readOnlyWorkflows: (env.XIQSE_READONLY_WORKFLOWS ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s !== ""),
     logLevel: env.XIQSE_LOG_LEVEL,
     requestTimeoutMs: env.XIQSE_TIMEOUT_MS,
   };

@@ -35,7 +35,7 @@ node dist/index.js profile remove lab
 ```
 
 `profile add` checks the login before saving (`--no-check` skips this). Other options: `--port` (default 8443),
-`--ca-cert <pem>`, `--tls-verify`, `--output-dir`, `--enable-writes`, `--replace`.
+`--ca-cert <pem>`, `--tls-verify`, `--enable-writes`, `--replace`.
 Restart the MCP server after changing profiles.
 
 Profile names are lowercase. The profiles file is `~/.xiq-se-mcp/profiles.json` (override with
