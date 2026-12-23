@@ -4,7 +4,7 @@ Unofficial [MCP](https://modelcontextprotocol.io) server for **ExtremeCloud IQ â
 about your network in plain language: _"Which devices are offline?"_, _"Which firmware runs on the access switches?"_,
 _"Where is this MAC address connected?"_
 
-> **Not affiliated with Extreme Networks.** Early version (0.2). Read-only unless you allow changes.
+> **Not affiliated with Extreme Networks.** Early version (0.3). Read-only unless you allow changes.
 
 ## What you can ask
 

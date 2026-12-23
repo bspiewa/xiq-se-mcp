@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-24
 
 - `plan_change`: `run_workflow` starts a XIQ-SE workflow and returns its result, only for workflows that carry the variable
   `mcpEnabled` = `true` in XIQ-SE.
