@@ -129,6 +129,73 @@ query`, although omitting the argument works. `run_query` removes unset variable
   times are epoch milliseconds (`startTime`, `endTime`). An execution can be `COMPLETED` while one activity is `FAILED`,
   so `get_execution` must report activity failures, not only the overall status.
 
+### Lab tests of the write actions (26.11.10.77, 2026-12-23)
+
+Run through `plan_change` / `apply_change` with the lab profile (OAuth, write mode).
+
+- **Standalone `reauthenticate`:** answers `SUCCESS` (`errorCode` 0, empty message) at once, for an end system in state
+  `ACCEPT` and also for a `DISCONNECTED` one. So `SUCCESS` means only that XIQ-SE accepted the request. `state`,
+  `extendedState` and `lastSeenTime` did not change within about a minute (neither client was shown to be online), so the
+  effect on a connected client is **not verified**. `PENDING` was not seen for any action.
+- **`createArchive` with a device id and a new archive name creates the archive:** `mcp-test-archive-20261223` appeared in
+  `inventory.archives` with `numberOfDevices: 1` and `maxVersions: -1`.
+- **Archiving a Fabric Engine switch saves its configuration.** The log of the switch (FE-1) shows, within a minute of the
+  apply: `Save config to file /intflash/config.cfg successful` (logged by SNMP), `Backup /intflash to
+/intflash/shared/config-xmc.tgz is complete`, then an SFTP session from XIQ-SE. Unsaved changes in the running
+  configuration therefore become the saved configuration. Seen once, on Fabric Engine; EXOS was not checked. The plan of
+  `create_archive` warns about this.
+- The NBI cannot delete an archive (`createArchive` is the only inventory mutation), so a test archive is removed in the
+  GUI (done the same day).
+
+### NBI capabilities for a read-only account (from Extreme's documentation; group verified below)
+
+- A Client API Access client gets its capabilities only through the **Authorization Group** selected in its Add/Edit
+  dialog ([client](https://emc.extremenetworks.com/content/oneview/docs/admin/docs/ov_admin_client_api_add.html)).
+- [Authorization Group capabilities](https://emc.extremenetworks.com/content/oneview/docs/admin/docs/ov_admin_user_capabilities.html),
+  section _Northbound API_: a base capability _Northbound Interface Read Access_ and one per area: _Access Control_,
+  _Administration_, _Inventory_, _Network_, _Policy_, _Workflows_ … _Northbound Interface Read Access_. Each has a
+  _Read/Write_ twin, which a read-only account does not need. Access Control and Policy need the base capability **and**
+  their own; whether the other areas also need the base one is not stated.
+- Proposed minimal read-only group for consultants: those seven _Read Access_ capabilities and nothing else.
+- The [client page](https://emc.extremenetworks.com/content/oneview/docs/admin/docs/ov_admin_client_api.html) says that a
+  client in a group other than _XIQ-SE Administrator_ sees only user workflow data. This matches the 2026-10-28 finding
+  (empty `allWorkflows`). On 2026-12-23 the lab client (role claim `NetSightUser`) listed about 60 workflows and could
+  write, so its group is now a broad one and it says nothing about the minimum. The NBI does not show a client's group.
+- To verify (needs the maintainer, as it changes permissions): create the group (_Administration → Users →
+  Authorization Groups_), create a client in it (_Administration → Client API Access_), add it as a read-only profile,
+  run one query per area, then remove one capability at a time.
+
+### Built-in roles `XIQ-Monitor` and `XIQ-Observer` through the NBI (lab, 26.11.10.77, 2026-12-23)
+
+Tested with OAuth clients that the maintainer put in these groups (role claim in the token: `NetSightUser` whatever the
+group, lifetime 60 s). Both groups behaved the same. With a client in _XIQ-SE Administrator_, the same queries answered in
+every area.
+
+- **Neither reads anything useful.** `{ __typename }` works, so authentication (and `profile test`) succeeds, but every area is
+  refused: `Insufficient capabilities to use <area> query interface`, for `administration` (also `serverInfo`), `network`,
+  `inventory`, `workflows`, `accessControl` and `policy`. Neither is therefore a read-only role for consultants.
+- **A missing area capability is a loud error**, a GraphQL error on the root field, not an empty list. The silent
+  filtering seen with workflows (§4) is a different thing: it needs access to the area.
+- **Mutations are refused:** `Insufficient capabilities to use Northbound Interface for mutations`, sent as **HTTP 500**
+  with a GraphQL `errors` body, so the client reports it as a plain HTTP error without a hint. Tried with targets that do
+  not exist (Access Control, network, inventory, workflows); policy and administration mutations were not tried.
+- A custom group with the seven _Read Access_ capabilities works (next section).
+
+### Custom read-only group verified (lab, 26.11.10.77, 2026-12-23)
+
+The maintainer created the group `MCP Read Only` with the seven _Northbound Interface Read Access_ capabilities (the NBI
+does not show a group's capabilities, so the list is as configured, not read back) and put the `lab-ro` client in it.
+Compared with a client in _XIQ-SE Administrator_:
+
+- **All areas answer** (`administration`, `network`, `inventory`, `workflows`, `accessControl`, `policy`), with identical
+  results for the probed queries: devices and their details, sites (in another order), Service Definitions, archives,
+  end-system groups and their values, end systems, engines, policy domains. `check_connection`, `search_api` (schema
+  download) and `audit_devices` work.
+- **Workflows are silently filtered by role:** 58 of 60. The missing `Onboard VSP` and
+  `Gather Support Logs From Control Engines` have `roles: "XIQ-SE Administrator"`.
+- **Mutations are refused** (Access Control, network, inventory, workflows; nonexistent targets).
+- Not tested: whether all seven are needed (that means removing them one at a time).
+
 ### From `schema.idl` of 26.11.10.77 (read 2026-12-16)
 
 - 268 operations two levels deep (`<area>.<field>`): 141 queries, 127 mutations.
@@ -545,11 +612,12 @@ npm is not published yet. `README.md` is for people who only install the bundle;
 
 ## 9. Open questions (to verify in the lab)
 
-- Write mode on a real instance: what do `PENDING` results look like, and does a standalone `reauthenticate` work? (Adding
-  and removing a MAC, `rediscoverDevices` and `createArchive` worked on 26.11.10.77.)
+- Write mode on a real instance: what do `PENDING` results look like (none seen so far)? Does `reauthenticate` really
+  reauthenticate a connected client? XIQ-SE answers `SUCCESS` (§4, 2026-12-23); check _End-System Events_ with a live client.
+  (Adding and removing a MAC, `rediscoverDevices` and `createArchive` worked on 26.11.10.77.)
 - Meaning of the `Device.status` integer values (1 = up seen; others unknown)
 - Can policy reads with `fromDatabase: true` be allowlisted (do they leave the domain cache untouched)?
-- `createArchive` with the device id: does it create an archive that does not exist yet?
+- ~~`createArchive` with the device id: does it create an archive that does not exist yet?~~ Yes (§4, 2026-12-23).
 - Workflow result format in `activityResults.output` for CLI output
 - Can workflow scripts read Inventory Manager archive files?
 - Target platforms for show-command allowlist (EXOS/Switch Engine, VOSS/Fabric Engine, others)
@@ -558,7 +626,9 @@ npm is not published yet. `README.md` is for people who only install the bundle;
 - CSV only, or XLSX export too?
 - ~~Device lookup by IP only, or also sysName/nickName?~~ NBI has only `device(ip)`; name lookup = client-side filter over `devices`.
 - ~~OAuth token response shape~~ verified (see §4 "Verified in the lab").
-- Which XIQ-SE capabilities each NBI area needs (which role sees workflows, end systems, policy) — document a minimal read-only role for consultants.
+- ~~Minimal read-only role for consultants~~ A custom group with the seven _Northbound Interface Read Access_
+  capabilities works (§4, 2026-12-23). The setup is in `docs/INSTALL.md`. Still open: are all seven
+  needed?
 - **Alarms / events:** the NBI (26.02 and 26.11) has **no** alarm or event-log query. Options for the "verify reported alarms" use case:
   (a) device state from `devices` (`status`, `up/down`, `sysUpTime` → recent reboot) plus `siteTree` health metrics — available now;
   (b) a companion workflow that reads alarms (feasibility: can a workflow script query the alarm list?);

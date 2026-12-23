@@ -215,7 +215,10 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
       const devices = await readDevices(client, change.ips);
       return {
         summary: `Archive the configuration of ${devices.map((d) => d.ip).join(", ")} as "${change.name}".`,
-        warnings: downWarnings(devices),
+        warnings: [
+          "On Fabric Engine, archiving first saves the running configuration: unsaved changes become saved.",
+          ...downWarnings(devices),
+        ],
         current: devices,
         mutation: `mutation CreateArchive($input: CreateArchiveInput!) { inventory { createArchive(input: $input) { ${OUTPUT} results { ipAddress status message } } } }`,
         variables: {

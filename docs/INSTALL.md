@@ -15,6 +15,32 @@ git clone https://github.com/bspiewa/xiq-se-mcp.git
 cd xiq-se-mcp && npm install && npm run build
 ```
 
+## A read-only account in XIQ-SE
+
+The server is read-only by default. To have XIQ-SE enforce that as well, give it its own API client with read access
+only:
+
+1. _Administration → Users → Authorization Groups_: add a group (for example `MCP Read Only`) with these capabilities
+   under _Northbound API_, and no _Read/Write_ ones:
+   - _Northbound Interface Read Access_
+   - _Access Control Northbound Interface Read Access_
+   - _Administration Northbound Interface Read Access_
+   - _Inventory Northbound Interface Read Access_
+   - _Network Northbound Interface Read Access_
+   - _Policy Northbound Interface Read Access_
+   - _Workflows Northbound Interface Read Access_
+2. _Administration → Client API Access_: add a client and select that group. Use a separate client: every profile that
+   shares a client ID gets the same rights.
+3. Add a profile with that client ID (below).
+
+Tested on XIQ-SE 26.11:
+
+- The built-in groups `XIQ-Monitor` and `XIQ-Observer` are **not** enough: the login works, but every query is refused
+  with `Insufficient capabilities`.
+- With the group above all areas can be read and changes are refused. Workflows reserved for _XIQ-SE Administrator_
+  (`Onboard VSP` and `Gather Support Logs From Control Engines` in the test) are left out of the list without a message.
+- Whether all seven capabilities are needed was not tested.
+
 ## Profiles (several XIQ-SE instances)
 
 Add one profile per XIQ-SE instance. The client secret (or password) is **prompted for** and stored in the OS
