@@ -147,6 +147,15 @@ Run through `plan_change` / `apply_change` with the lab profile (OAuth, write mo
 - The NBI cannot delete an archive (`createArchive` is the only inventory mutation), so a test archive is removed in the
   GUI (done the same day).
 
+### Port authentication flags do not show the switch state (lab, 26.11.10.77, 2026-12-23)
+
+- With 802.1X and MAC-based authentication enabled on port 7 of SE-1 (confirmed by `show netlogin`), the NBI still gave
+  `portAuth1x: false` and `portAuthMac: false` for port `1:7` (`network.device.deviceData.ports`), also after a
+  `rediscoverDevices` of that switch whose scan finished after the change (`entityData.lastFullScan`).
+- So these fields must not be used to say whether a port authenticates.
+- Checked on EXOS (SE-1) only, not on Fabric Engine. Where the values come from is not verified (port templates are a
+  guess).
+
 ### NBI capabilities for a read-only account (from Extreme's documentation; group verified below)
 
 - A Client API Access client gets its capabilities only through the **Authorization Group** selected in its Add/Edit
@@ -308,7 +317,7 @@ curated because it joins several operations. Registered tools:
 
 Changes in `plan_change` (`src/changes/actions.ts`): add / remove a MAC in an end-system group, `reauthenticate`,
 `rediscover_devices`, `create_archive`, add / remove a VLAN in a Service Definition, `add_service_definition_rows`,
-`remove_l2_service_from_service_definition`. They are a curated list **of changes**, not of read tools: the read side is
+`remove_l2_service_from_service_definition`, `edit_policy_domain`. They are a curated list **of changes**, not of read tools: the read side is
 fully generic.
 
 ### Ideas not built (parked or later)
@@ -367,7 +376,8 @@ Device/end-system strings (sysName, sysDescr, port descriptions…) are untruste
 - Mode switch: `profile modify <name> --mode write|read-only` (confirmed and audited). Turning writes on needs a restart.
   Turning them off works at once, because every plan and apply re-reads the profiles file (host and port must also match).
 - Not included: the state-changing `policy` queries (`openDomain`, `closeDomain`, …). No supported change needs them;
-  revisit with policy changes. This narrows roadmap step 11.
+  revisit with policy changes. This narrows roadmap step 11. (Since 2026-12-23 `edit_policy_domain` uses `openDomain` and
+  `closeDomain` itself, below.)
 - `apply_change` shows only the token in the host's permission prompt; what it does is in the plan in the chat.
 
 ### Service Definitions in write mode (2026-12-22)
@@ -419,15 +429,61 @@ network by itself.** The administrator deploys in the XIQ-SE GUI.
 - **Rule for the code:** no curated change in `plan_change` calls `configureDevice`, `configureDiscoveredDevice`, `readDevices`, `enforceDomain`,
   `enforceAccessControlEngines` and the like. **Custom mutations mode refuses any operation whose name starts with `configure` or `enforce`**
   (and the explicit denylist of §5), by name, so that operations added in other XIQ-SE versions are caught too.
-- **Policy (planned, not built):** policy domains may be created and changed in the database (existing domains too), but never enforced.
+- **Policy:** policy domains may be created and changed in the database (existing domains too), but never enforced.
   Warn in the plan that **saving a policy domain changes the behaviour of Fabric switches**, because they take the domain's configuration and
   turn it into dynamic ACLs when NAC authenticates a user. Fabric switches are best kept out of Policy Manager. For **EXOS** switches Enforce
   is what puts the change on the switch, so saving the domain alone does not change them; the administrator enforces it in the GUI.
+- Built as `edit_policy_domain` (next section).
 - **Facts from the maintainer (for later design):** LAGs in the GUI are static or LACP, MLT or SMLT (n x n). vIST is configured from the CLI
   only; Site Engine has no menu for it. NNI is usually configured through Auto-Sense, and the Auto-Sense configuration can then be converted to
   a configuration file. Good practice is to turn on IS-IS authentication.
 - **Direction:** things that do not deploy but make it easier to verify configuration and to change the database. The OneView workflows of the
   ExtremeScripting repository are being reviewed.
+
+### Policy domain changes (2026-12-23, `src/changes/policy.ts`)
+
+One `plan_change` action, `edit_policy_domain`: optionally create the domain, then rows of VLANs, services with rules,
+and roles. Tried in the lab (26.11.10.77) on a temporary domain, see below.
+
+- **Scope:** add or modify only. No removals, enforce, verify, device list or domain settings, no CoS classes or rate
+  limits (see the next bullet). Only `addServices`, never a list field that replaces a list. Global and automated
+  services, and rules for one device type, are refused (a global service is shared by all domains).
+- **Bandwidth limiting is GUI only:** classes of service, Inbound Rate Limit Port Groups and Outbound Rate Limit Port
+  Groups are read-only through the NBI (no mutation for any of them in `schema.idl`), so rate limits are configured by
+  hand in Policy Manager. The NBI can only choose which existing class a role or rule uses (`cos`).
+  - Reading: `cosList` gives `irlIndex` / `orlIndex` (the index of the class) and `irlMappings` / `orlMappings` (the
+    limit mapped to it, e.g. `"1) 1024 Kb/s"`, or `"None"`). Only the mappings say that a limit is in force; a class can
+    have `irlIndex` 1 with no limit.
+  - The limits and port groups themselves (`PolicyRateLimitList`, `PolicyCosIrlRatePortGroupList`) are read with
+    `openDomain` → `cachedDomainObject(dataType: PolicyDomainData)` → `closeDomain`.
+- **Plan:** reads with `fromDatabase: true`; shows the saved state of what it will modify; refuses a domain name that
+  exists (create), a missing domain, a locked domain, and references to a VLAN, service or class of service that is
+  neither in the domain nor in the rows. A new domain cannot be read, so classes of service need a second plan.
+- **Apply:** (`mutateDomainCreateDelete`) → `openDomain(returnCachedData: false)` → `lockDomain` (never `revoke`) →
+  build the steps again and stop if they differ from the plan → `mutate…` → `saveDomain` (never `overwriteNewer`) →
+  `unlockDomain` → `closeDomain` (`discardChanges` only if not saved). The object returned by each `mutate…` must have the
+  requested name and VLAN ID, else everything is discarded. These two state-changing queries are fixed documents in this
+  file; `run_query` still refuses them.
+- **Warnings:** saving changes Fabric switches at once on NAC authentication; EXOS only after Enforce in the GUI; the
+  user deploys in the GUI.
+- **Found in the lab (26.11.10.77, 2026-12-23, temporary domain `mcp-policy-test`, deleted afterwards):**
+  - the open domain survives between HTTP requests with an OAuth client;
+  - `dataIdentifier` is the VLAN ID of a new VLAN; `TDP` is TCP;
+  - `mutateRule` with `CREATE` answers `NullPointerException` in every form tried, so new rules go through
+    `mutateService` `MODIFY` with `addRules`. It refuses a rule name already in use;
+  - `mutateService` `MODIFY` returns no `data`, and a service `description` is accepted but not saved, so the field
+    is not offered;
+  - `MODIFY` of a role, service or rule keeps the fields that are not sent;
+  - saved `vlan` actions read back as "permit" = VLAN 4095, "deny" = 0, none = `null`, for roles and rules. In the open,
+    unsaved copy all three can read as `null`, so only saved state is compared;
+  - `enabled: false` is ignored by `addRules` and `mutateRule`, so the rule field is not offered;
+  - changes in an open domain lock it for the client, and `closeDomain` with `discardChanges` does not release the lock.
+    Each request gets its own `clientSessionId`; `lockDomain` answers "Conflict" for a domain the same client already
+    holds. So `apply` does not lock then, and always calls `unlockDomain` before `closeDomain`. A lock left behind also
+    blocks deleting the domain;
+  - a new domain has VLAN 1 "DEFAULT VLAN" and eight classes of service, no services and no roles.
+- **Not tried:** a domain locked by someone else, a newer version in the database at save, what `MODIFY` with other
+  traffic types accepts, and whether reads with `fromDatabase: true` leave the server cache alone.
 
 ### Custom mutations mode (built 2026-12-22, provisional)
 

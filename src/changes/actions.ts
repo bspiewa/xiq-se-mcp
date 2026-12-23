@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { NbiClient } from "../nbi/client.js";
 import { ChangeRefused, OUTPUT, type PreparedChange } from "./plans.js";
+import { policyChangeSchema, preparePolicyChange } from "./policy.js";
 import { prepareServiceChange, serviceChangeSchemas } from "./service-definitions.js";
 
 const mac = z
@@ -44,6 +45,7 @@ export const changeSchema = z.discriminatedUnion("action", [
     name: z.string().min(1).max(64).describe("Name of the configuration archive"),
   }),
   ...serviceChangeSchemas,
+  policyChangeSchema,
 ]);
 
 export type Change = z.infer<typeof changeSchema>;
@@ -240,5 +242,7 @@ export async function prepareChange(client: NbiClient, change: Change): Promise<
     case "remove_l2_service_from_service_definition":
     case "add_service_definition_rows":
       return prepareServiceChange(client, change);
+    case "edit_policy_domain":
+      return preparePolicyChange(client, change);
   }
 }

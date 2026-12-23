@@ -18,6 +18,7 @@ import { generate } from "selfsigned";
 import { parseSchema } from "../../src/schema/load.js";
 import { makeJwt } from "../helpers.js";
 import { CREDENTIAL, DEVICES, END_SYSTEMS, EXECUTIONS, SITES } from "./fixtures.js";
+import { mockPolicy, policyRoot, type MockPolicy } from "./policy.js";
 
 export const MOCK_CLIENT_ID = "mock-client";
 export const MOCK_CLIENT_SECRET = "mock-secret";
@@ -107,7 +108,7 @@ function serviceDefinitions() {
   return list;
 }
 
-function rootValue(devices: typeof DEVICES) {
+function rootValue(devices: typeof DEVICES, policy: MockPolicy) {
   const state = groups();
   const definitions = serviceDefinitions();
   let nextId = 1000;
@@ -134,6 +135,7 @@ function rootValue(devices: typeof DEVICES) {
   };
   // graphql-js calls a function-valued property with the field's arguments.
   return {
+    policy: policyRoot(policy),
     administration: {
       serverInfo: { version: MOCK_VERSION },
       defaultV3Credential: CREDENTIAL,
@@ -316,6 +318,8 @@ export interface MockXiqse {
   port: number;
   /** Every GraphQL request body the server received (to check what was really sent). */
   requests: { query: string; variables?: unknown }[];
+  /** The fake policy domains; tests read and tamper with them. */
+  policy: MockPolicy;
   /** How many tokens were handed out. */
   tokensIssued(): number;
   /** Forget all tokens, like a restart of XIQ-SE: the next request gets a 401. */
@@ -329,7 +333,8 @@ export async function startMockXiqse(options: MockOptions = {}): Promise<MockXiq
     keySize: 2048,
     algorithm: "sha256",
   });
-  const root = rootValue(options.devices ?? DEVICES);
+  const policy = mockPolicy();
+  const root = rootValue(options.devices ?? DEVICES, policy);
   const requests: MockXiqse["requests"] = [];
   const validTokens = new Set<string>();
   let issued = 0;
@@ -394,6 +399,7 @@ export async function startMockXiqse(options: MockOptions = {}): Promise<MockXiq
   return {
     port: (server.address() as AddressInfo).port,
     requests,
+    policy,
     tokensIssued: () => issued,
     revokeTokens: () => validTokens.clear(),
     close: () => new Promise((resolve) => server.close(() => resolve())),

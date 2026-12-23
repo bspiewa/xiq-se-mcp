@@ -469,6 +469,192 @@ describe("plan_change and apply_change", () => {
   });
 });
 
+describe("policy domain changes", () => {
+  const rows = {
+    vlans: [{ vid: 40, name: "Cameras" }],
+    services: [
+      {
+        name: "Video",
+        rules: [
+          {
+            name: "RTSP",
+            traffic: { type: "tcp_udp", protocol: "tcp", direction: "destination", port: "554" },
+            vlan: "permit",
+            cos: "Gold",
+          },
+        ],
+      },
+    ],
+    roles: [{ name: "Camera", vlan: 40, addServices: ["Video"] }],
+  };
+  const edit = (domain: string, extra: object = {}) => ({
+    action: "edit_policy_domain",
+    domain,
+    ...rows,
+    ...extra,
+  });
+  const domain = (name: string) => mock.policy.domains.get(name);
+  const sent = (field: string) => mock.requests.filter((r) => r.query.includes(`${field}(`));
+  const apply = (token: unknown) => call("apply_change", { token });
+  const untouched = () => {
+    expect(mock.policy.open.size).toBe(0);
+    expect(mock.policy.lock).toBeNull();
+  };
+
+  beforeEach(() => {
+    mock.policy.lock = null;
+    mock.policy.failOn = null;
+  });
+
+  it("creates a domain and fills it with one save", async () => {
+    // A new domain has no known class of service at plan time.
+    const services = [
+      { ...rows.services[0], rules: [{ ...rows.services[0]?.rules[0], cos: undefined }] },
+    ];
+    const planned = await plan(edit("Branch", { createDomain: true, services }));
+    expect(planned.text).toContain("Fabric switches");
+    expect(domain("Branch")).toBeUndefined();
+
+    const saves = sent("saveDomain").length;
+    const applied = await apply(planned.data.token);
+    expect(applied.isError, applied.text).toBe(false);
+    expect(sent("saveDomain").length).toBe(saves + 1);
+    expect(domain("Branch")?.vlans.at(-1)).toEqual({ vid: 40, name: "Cameras" });
+    expect(domain("Branch")?.services[0]?.rules.map((r) => r.name)).toEqual(["RTSP"]);
+    expect(domain("Branch")?.roles[0]).toMatchObject({
+      name: "Camera",
+      vlan: { vid: 40 },
+      services: [{ name: "Video", global: false }],
+    });
+    untouched();
+  });
+
+  it("modifies an existing domain, shows the old state and only adds to lists", async () => {
+    const planned = await plan({
+      action: "edit_policy_domain",
+      domain: "Campus",
+      vlans: [{ vid: 30, name: "Office" }],
+      services: [{ name: "Web", rules: [{ name: "HTTPS", vlan: "deny" }] }],
+      roles: [{ name: "Employee", description: "Office devices", addServices: ["Web", "Shared"] }],
+    });
+    expect(planned.text).toContain("Staff devices");
+    expect(planned.text).toContain("everyone who gets this role");
+    const applied = await apply(planned.data.token);
+    expect(applied.isError, applied.text).toBe(false);
+    expect(domain("Campus")?.vlans[1]).toEqual({ vid: 30, name: "Office" });
+    expect(domain("Campus")?.services[0]?.rules[0]?.vlan).toEqual({ vid: 0 });
+    const rule = sent("mutateRule").at(-1)?.variables as { input: { mutationData: object } };
+    expect(rule.input.mutationData).toEqual({ name: "HTTPS", vlan: "0" });
+    const role = sent("mutateRole").at(-1)?.variables as { input: { mutationData: object } };
+    expect(role.input.mutationData).toEqual({
+      description: "Office devices",
+      addServices: [{ name: "Shared", global: true }],
+    });
+    untouched();
+  });
+
+  it.each([
+    [{ domain: "Campus", createDomain: true }, "already exists"],
+    [{ domain: "campus", createDomain: true }, "already exists"],
+    [{ domain: "Nowhere" }, "no policy domain"],
+    [{ domain: "Campus", roles: [{ name: "X", vlan: 999 }] }, "VLAN 999 is not in the domain"],
+    [{ domain: "Campus", roles: [{ name: "X", cos: "Nope" }] }, "no class of service"],
+    [{ domain: "Campus", roles: [{ name: "X", addServices: ["Nope"] }] }, "no service"],
+    [{ domain: "Campus", services: [{ name: "Shared" }] }, "global"],
+    [{ domain: "Campus", services: [{ name: "Web", rules: [{ name: "New" }] }] }, "traffic"],
+    [{ domain: "Campus", roles: [{ name: "Employee" }] }, "nothing to change"],
+  ])("refuses %o", async (change, message) => {
+    const before = mutations().length;
+    const planned = await call("plan_change", {
+      change: { action: "edit_policy_domain", ...change },
+    });
+    expect(planned.isError).toBe(true);
+    expect(planned.text).toContain(message);
+    expect(mutations().length).toBe(before);
+    expect(mock.policy.open.size).toBe(0);
+  });
+
+  const newRole = { action: "edit_policy_domain", domain: "Campus", roles: [{ name: "Guest" }] };
+
+  it("refuses a domain that somebody else has locked, at plan and at apply", async () => {
+    mock.policy.lock = "other-admin";
+    const refused = await call("plan_change", { change: newRole });
+    expect(refused.text).toContain("locked by other-admin");
+
+    mock.policy.lock = null;
+    const planned = await plan(newRole);
+    mock.policy.lock = "other-admin";
+    const before = sent("saveDomain").length;
+    const applied = await apply(planned.data.token);
+    expect(applied.isError).toBe(true);
+    expect(applied.text).toContain("locked by other-admin");
+    expect(sent("saveDomain").length).toBe(before);
+    expect(sent("unlockDomain").every((r) => !r.query.includes("revoke"))).toBe(true);
+    expect(mock.policy.lock).toBe("other-admin");
+    expect(mock.policy.open.size).toBe(0);
+  });
+
+  it.each(["mutateRole", "saveDomain"])("saves nothing when %s fails", async (operation) => {
+    const planned = await plan({ ...newRole, vlans: [{ vid: 50, name: "Lab" }] });
+    mock.policy.failOn = operation;
+    const applied = await apply(planned.data.token);
+    expect(applied.isError).toBe(true);
+    expect(applied.text).toContain(`${operation} failed`);
+    expect(domain("Campus")?.vlans.some((v) => v.vid === 50)).toBe(false);
+    untouched();
+  });
+
+  it("changes nothing when the domain changed after the plan", async () => {
+    const planned = await plan({ ...newRole, roles: [{ name: "Visitor" }] });
+    domain("Campus")?.roles.push({
+      name: "Visitor",
+      description: "",
+      vlan: null,
+      cos: null,
+      services: [],
+    });
+    const before = sent("mutateRole").length;
+    const applied = await apply(planned.data.token);
+    expect(applied.isError).toBe(true);
+    expect(sent("mutateRole").length).toBe(before);
+    untouched();
+  });
+
+  it("applies over a lock of its own that was left behind, and releases it", async () => {
+    const planned = await plan({ ...newRole, roles: [{ name: "Printer" }] });
+    mock.policy.lock = "me";
+    const applied = await apply(planned.data.token);
+    expect(applied.isError, applied.text).toBe(false);
+    untouched();
+  });
+
+  it("sees that a role without a VLAN action already matches none", async () => {
+    domain("Campus")?.roles.push({
+      name: "Open",
+      description: "",
+      vlan: null,
+      cos: null,
+      services: [],
+    });
+    const planned = await call("plan_change", {
+      change: {
+        action: "edit_policy_domain",
+        domain: "Campus",
+        roles: [{ name: "Open", vlan: "none" }],
+      },
+    });
+    expect(planned.text).toContain("nothing to change");
+  });
+
+  it("never sends a list that replaces, a revoke, overwriteNewer or an enforce", () => {
+    const bodies = JSON.stringify(mock.requests.filter((r) => r.query.includes("policy")));
+    // `"change"` rows are not sent; what reaches XIQ-SE is in `input`.
+    const inputs = JSON.stringify(sent("mutateRole").concat(sent("mutateService")));
+    expect(inputs).not.toMatch(/"(services|rules|serviceGroups)":/);
+    expect(bodies).not.toMatch(/revoke|overwriteNewer|enforceDomain|verifyDomain|DELETE/);
+  });
+});
+
 const addVlan = `mutation ($input: ServiceDefinitionMutationInput!) {
   network { updateServiceDefinition(input: $input) { status message } } }`;
 

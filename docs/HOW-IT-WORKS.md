@@ -131,7 +131,10 @@ Enable write mode for one profile with `profile modify <name> --mode write` and 
 - add or remove a MAC address in an end-system group, reauthenticate an end system, rediscover devices, archive device
   configurations;
 - Service Definitions: add or remove a VLAN, add many rows at once (definition, application, VLAN, L2 service with I-SID;
-  missing parts are created, names that differ are fixed), remove an L2 service and optionally its VLAN.
+  missing parts are created, names that differ are fixed), remove an L2 service and optionally its VLAN;
+- policy domains: create a domain, add or modify VLANs, services, rules and roles
+  in one plan with one save. Nothing is removed, enforced or assigned to devices. Rules cannot be disabled and services get no description (XIQ-SE
+  does not save either through the NBI).
 
 The assistant is told to show you the plan and wait for your agreement. Switching a profile back with `--mode read-only`
 blocks changes at once.
@@ -140,6 +143,11 @@ blocks changes at once.
 Service Definition in the XIQ-SE GUI (_Configure Device_ menu). A VLAN that an L2 service still uses is not removed:
 remove the service first. A change made of several steps (such as adding rows) stops at the first failure and says how
 many steps were applied; plan the same rows again to continue.
+
+**Saving a policy domain changes how Fabric switches behave at once:** they turn the domain's configuration into dynamic
+ACLs when NAC authenticates a user. EXOS switches change only after _Enforce_ in the XIQ-SE GUI. A domain locked by
+someone else is left alone, and if a step fails before the save, nothing in the domain is saved (a domain created by the
+same plan stays, empty).
 
 ### Custom mutations (off by default) — DANGER ZONE
 

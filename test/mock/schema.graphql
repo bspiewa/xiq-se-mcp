@@ -11,12 +11,14 @@ type Query {
   network: Network
   accessControl: AccessControl
   workflows: Workflows
+  policy: Policy
 }
 
 type Mutation {
   network: NetworkMutations
   accessControl: AccessControlMutations
   inventory: InventoryMutations
+  policy: PolicyMutations
 }
 
 type AccessControlMutations {
@@ -341,4 +343,307 @@ enum ListMutationTypeInput {
   REPLACE
   REPLACE_ALL
   UPDATE
+}
+
+enum QueryStatus {
+  SUCCESS
+  ERROR
+  PENDING
+}
+
+type Policy {
+  domainNames(withDevicesOnly: Boolean): [String]
+  vlans(input: PolicyDomainListDataInput!): VlanListQueryOutput
+  services(input: PolicyDomainListDataInput!): ServiceListQueryOutput
+  roles(input: PolicyDomainListDataInput!): RoleListQueryOutput
+  cosList(input: PolicyDomainListDataInput!): CosListQueryOutput
+  # Loads the domain into the server's cache.
+  openDomain(input: DomainOpenInput!): PolicyQueryOutput
+  closeDomain(input: DomainCloseInput!): PolicyQueryOutput
+}
+
+type PolicyMutations {
+  mutateDomainCreateDelete(input: DomainCreateDeleteInput!): PolicyMutationOutput
+  lockDomain(input: LockDomainInput): PolicyMutationOutput
+  unlockDomain(input: LockDomainInput): PolicyMutationOutput
+  saveDomain(input: SaveDomainInput!): PolicyMutationOutput
+  mutateVlan(input: VlanMutationConfigInput!): VlanMutationOutput
+  mutateService(input: ServiceMutationConfigInput!): ServiceMutationOutput
+  mutateRule(input: RuleMutationConfigInput!): RuleMutationOutput
+  mutateRole(input: RoleMutationConfigInput!): RoleMutationOutput
+  # Writes configuration to devices.
+  enforceDomain(name: String): Boolean
+}
+
+input PolicyDomainListDataInput {
+  domainName: String!
+  fromDatabase: Boolean
+}
+
+input DomainOpenInput {
+  name: String!
+  returnCachedData: Boolean
+}
+
+input DomainCloseInput {
+  name: String!
+  discardChanges: Boolean
+}
+
+input SaveDomainInput {
+  name: String!
+  closeDomain: Boolean
+  overwriteNewer: Boolean
+}
+
+input LockDomainInput {
+  revoke: Boolean
+}
+
+enum CreateDeleteMutationTypeInput {
+  CREATE
+  DELETE
+}
+
+input DomainCreateDeleteInput {
+  domainName: String!
+  mutationType: CreateDeleteMutationTypeInput!
+}
+
+enum DomainMutationTypeInput {
+  CREATE
+  DELETE
+  MODIFY
+}
+
+input VlanMutationConfigInput {
+  domainName: String!
+  mutationType: DomainMutationTypeInput!
+  dataIdentifier: Int
+  mutationData: PolicyVlanMutationDataInput
+}
+
+input PolicyVlanMutationDataInput {
+  name: String
+}
+
+input ServiceMutationConfigInput {
+  domainName: String!
+  mutationType: DomainMutationTypeInput!
+  dataIdentifier: PolicyServiceDataIdentifierInput
+  mutationData: PolicyServiceMutationDataInput
+}
+
+input PolicyServiceDataIdentifierInput {
+  name: String!
+  global: Boolean
+}
+
+input PolicyServiceMutationDataInput {
+  name: String
+  addRules: [PolicyRuleMutationDataInput]
+}
+
+input RuleMutationConfigInput {
+  domainName: String!
+  mutationType: DomainMutationTypeInput!
+  dataIdentifier: PolicyRuleDataIdentifierInput!
+  mutationData: PolicyRuleMutationDataInput
+}
+
+input PolicyRuleDataIdentifierInput {
+  service: String
+  name: String
+  global: Boolean
+}
+
+input PolicyRuleMutationDataInput {
+  name: String
+  description: String
+  vlan: String
+  cos: String
+  trafDesc: PolicyRuleTrafDescMutationDataInput
+}
+
+input PolicyRuleTrafDescMutationDataInput {
+  etherytype: ValueDataInput
+  ipProto: ValueDataInput
+  ip: AddressDataInput
+  mac: AddressDataInput
+  tcpUdp: TcpUdpDataInput
+  icmp: IcmpDataInput
+  vlan: NumberDataInput
+  priority: NumberDataInput
+  ipTos: IpTosDataInput
+}
+
+input ValueDataInput {
+  value: String!
+}
+
+input NumberDataInput {
+  value: Int!
+}
+
+enum AddressMutationTypeInput {
+  BILATERAL
+  DESTINATION
+  SOURCE
+}
+
+input AddressDataInput {
+  addrType: AddressMutationTypeInput!
+  value: String!
+}
+
+enum TcpUdpTypeInput {
+  TDP
+  UDP
+}
+
+input TcpUdpDataInput {
+  type: TcpUdpTypeInput!
+  addrType: AddressMutationTypeInput!
+  port: String!
+  portHighVal: String
+  ip: String
+}
+
+input IcmpDataInput {
+  type: String!
+  code: String
+}
+
+input IpTosDataInput {
+  value: String!
+  mask: Int
+}
+
+input RoleMutationConfigInput {
+  domainName: String!
+  mutationType: DomainMutationTypeInput!
+  dataIdentifier: String
+  mutationData: PolicyRoleMutationDataInput
+}
+
+input PolicyRoleMutationDataInput {
+  name: String
+  description: String
+  vlan: String
+  cos: String
+  addServices: [PolicyServiceDataIdentifierInput]
+}
+
+type PolicyDomainResult {
+  isSuccess: Boolean
+  msg: String
+  domainLocked: Boolean
+  domainLockedByMe: Boolean
+  domainLockedBy: String
+}
+
+type PolicyQueryOutput {
+  status: QueryStatus
+  message: String
+  result: PolicyDomainResult
+}
+
+type PolicyMutationOutput {
+  status: MutationStatus
+  message: String
+  result: PolicyDomainResult
+}
+
+type PolicyCos {
+  name: String
+}
+
+type PolicyVlan {
+  vid: Int
+  name: String
+}
+
+type PolicyRuleTrafDescData {
+  trafDescTypeStr: String
+  trafDescValueStr: String
+}
+
+type PolicyRuleData {
+  name: String
+  description: String
+  type: String
+  vlan: PolicyVlan
+  cos: PolicyCos
+  trafDesc: PolicyRuleTrafDescData
+}
+
+type PolicyServiceData {
+  name: String
+  global: Boolean
+  auto: Boolean
+  rules: [PolicyRuleData]
+}
+
+type PolicyRole {
+  name: String
+  description: String
+  vlan: PolicyVlan
+  cos: PolicyCos
+  services: [PolicyServiceData]
+}
+
+type VlanListQueryOutput {
+  status: QueryStatus
+  message: String
+  result: PolicyDomainResult
+  data: [PolicyVlan]
+}
+
+type ServiceListQueryOutput {
+  status: QueryStatus
+  message: String
+  result: PolicyDomainResult
+  data: [PolicyServiceData]
+}
+
+type RoleListQueryOutput {
+  status: QueryStatus
+  message: String
+  result: PolicyDomainResult
+  data: [PolicyRole]
+}
+
+type CosListQueryOutput {
+  status: QueryStatus
+  message: String
+  result: PolicyDomainResult
+  data: [PolicyCos]
+}
+
+type VlanMutationOutput {
+  status: MutationStatus
+  message: String
+  result: PolicyDomainResult
+  data: PolicyVlan
+}
+
+type ServiceMutationOutput {
+  status: MutationStatus
+  message: String
+  result: PolicyDomainResult
+  data: PolicyServiceData
+}
+
+type RuleMutationOutput {
+  status: MutationStatus
+  message: String
+  result: PolicyDomainResult
+  data: PolicyRuleData
+}
+
+type RoleMutationOutput {
+  status: MutationStatus
+  message: String
+  result: PolicyDomainResult
+  data: PolicyRole
 }

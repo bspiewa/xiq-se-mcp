@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `plan_change`: `edit_policy_domain` creates a policy domain and adds or modifies its VLANs, services, rules and roles,
+  applied with one save.
+- README: the capabilities a read-only account needs.
+
 ## 0.2.1 - 2026-12-23
 
 - Fixed: renaming a VLAN with `add_service_definition_rows` no longer unbinds it from its VRF.

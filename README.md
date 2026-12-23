@@ -32,9 +32,13 @@ tried yet.
 
 ## What you need in XIQ-SE
 
-- An account with the _Northbound API → Northbound Interface_ capability, preferably read-only:
+- An account that may use the NBI, preferably read-only:
   - an OAuth client (_Administration → Client API Access_), or
   - a username and password.
+- For a read-only account, an authorization group with the _Northbound Interface Read Access_ capability of each area
+  (general, Access Control, Administration, Inventory, Network, Policy, Workflows). This set worked in our tests; whether
+  all seven are needed was not tested. The built-in `XIQ-Monitor` and `XIQ-Observer` groups are not enough. Step by step:
+  [A read-only account in XIQ-SE](docs/INSTALL.md#a-read-only-account-in-xiq-se).
 - XIQ-SE filters results by the account's role, so an empty list can mean missing permissions.
 - Tested with XIQ-SE 26.11 (OAuth login was checked on 26.02).
 
@@ -42,7 +46,7 @@ tried yet.
 
 - **Read-only by default.** Changes need the _Allow changes_ switch, and each one is planned first and then needs your
   approval. A change to a Service Definition is only written to the XIQ-SE database: you push it to the switches yourself
-  (_Configure Device_).
+  (_Configure Device_). Saving a policy domain acts at once on Fabric switches, when NAC authenticates a user.
 - **It never deploys to your switches.** Even in write mode it only changes the XIQ-SE database. It does not enforce and does
   not push configuration, so write mode alone cannot break the network. You deploy in the XIQ-SE GUI (_Configure Device_ →
   _Enforce Preview_ shows what will change and lets you pick the parts). Some changes still act at once, e.g. end-system groups and
