@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-23
 
 - Fixed: renaming a VLAN with `add_service_definition_rows` no longer unbinds it from its VRF.
 - Removed the settings `outputDir` (`--output-dir`, `XIQSE_OUTPUT_DIR`) and `readOnlyWorkflows`
