@@ -34,6 +34,8 @@ async function connect(overrides: Record<string, Partial<InstanceSource>> = {}) 
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0" });
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  // After listTools the SDK client checks every result against its outputSchema.
+  await client.listTools();
 
   /** Answers for one instance; it accepts only its own client id and token. */
   const serve = (name: string) => {

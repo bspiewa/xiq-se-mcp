@@ -41,16 +41,19 @@ export function registerConnectionTools(server: McpServer, instances: Instances)
             port: z.number(),
             auth: z.enum(["oauth", "basic"]),
             enableWrites: z.boolean(),
+            customMutations: z.boolean(),
           }),
         ),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      // `enableWrites` as of now: a profile can be switched to read-only without a restart.
-      const profiles = instances
-        .list()
-        .map((p) => ({ ...p, enableWrites: instances.writesEnabled(p.name) }));
+      // Both flags as of now: a profile can be switched back without a restart.
+      const profiles = instances.list().map((p) => ({
+        ...p,
+        enableWrites: instances.writesEnabled(p.name),
+        customMutations: instances.customMutationsEnabled(p.name),
+      }));
       const lines = profiles.map(
         (p) =>
           `${p.name}: ${p.host}:${p.port} (${p.enableWrites ? "writes ENABLED" : "read-only"})`,

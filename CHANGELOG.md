@@ -3,6 +3,8 @@
 ## 0.2.1 - 2026-12-23
 
 - Fixed: renaming a VLAN with `add_service_definition_rows` no longer unbinds it from its VRF.
+- Fixed: `list_profiles` no longer fails in clients that check the answer against the declared format
+  (`customMutations` was missing from it).
 - Removed the settings `outputDir` (`--output-dir`, `XIQSE_OUTPUT_DIR`) and `readOnlyWorkflows`
   (`XIQSE_READONLY_WORKFLOWS`): nothing used them. Existing profile files still load.
 - `list_profiles` and `check_connection` show a profile switched back to read-only as read-only.

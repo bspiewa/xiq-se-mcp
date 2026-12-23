@@ -42,6 +42,8 @@ async function connect(sources: Map<string, InstanceSource>): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const connected = new Client({ name: "test", version: "0" });
   await Promise.all([server.connect(serverSide), connected.connect(clientSide)]);
+  // After listTools the SDK client checks every result against its outputSchema.
+  await connected.listTools();
   return connected;
 }
 
