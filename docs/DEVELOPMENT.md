@@ -15,6 +15,15 @@ Layout: `src/nbi/` (HTTP, auth, client), `src/schema/` (parsing, index, guard, s
 
 `npm run mcpb` builds the Claude Desktop bundle in `build/`.
 
+## Releasing
+
+CI runs on Ubuntu and Windows only. Before a release, check the release commit on macOS with both Node.js 20 and 22:
+
+```bash
+nvm install 20 && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+nvm install 22 && npm ci && npm run typecheck && npm run lint && npm test && npm run build
+```
+
 ## Testing
 
 ```mermaid
