@@ -528,6 +528,8 @@ and roles. Tried in the lab (26.11.10.77) on a temporary domain, see below.
 ### Custom mutations mode (built 2026-12-22, provisional)
 
 **DANGER ZONE; supported only with Claude Code (maintainer, 2026-12-22).** No switch in the Claude Desktop form, on purpose.
+The server does not block it in Claude Desktop (a profile or `XIQSE_CUSTOM_MUTATIONS` turns it on there too): the docs say
+it is hidden from the form on purpose and unsupported, and the code stays as it is (maintainer, 2026-12-24).
 
 Stage 2 of the maintainer's order "curated changes first, then free-form". The curated list (above) stays the preferred
 path; this mode covers what it does not, such as the Service Definition gap found at a customer. It **changes the rule

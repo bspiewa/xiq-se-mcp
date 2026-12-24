@@ -8,12 +8,25 @@ _"Where is this MAC address connected?"_
 
 ## What you can ask
 
-- _"Audit the switches in site HQ"_ or _"Check these devices against my CSV list"_: `audit_devices` is a quick read-only
-  check of the XIQ-SE inventory that returns a list of inconsistencies. It does not look at running-config. Details in
-  [How it works](docs/HOW-IT-WORKS.md#device-audit).
-- _"Is anything waiting to be enforced on the NAC engines?"_
+**Read only** (the default):
 
-Both only read.
+- _"Which devices are offline?"_
+- _"Which firmware runs on the switches in site HQ?"_
+- _"Which VLANs are on the switch at 192.0.2.10?"_
+- _"Where is MAC 00:00:5E:00:53:01 connected?"_
+- _"Is anything waiting to be enforced on the NAC engines?"_
+- _"Audit the switches in site HQ."_
+- _"Check the inventory against my CSV list."_
+
+**With changes allowed** (you see a plan and approve it first):
+
+- _"Add MAC 00:00:5E:00:53:01 to the end-system group Printers and reauthenticate it."_
+- _"Rediscover 192.0.2.10, then archive its configuration."_
+- _"Add the VLANs and I-SIDs from this spreadsheet to the Service Definition Campus."_
+- _"Create a Policy Domain Lab with a Guest role that allows only DHCP, DNS and web."_
+- _"Run the workflow /Workflows/My Report for 192.0.2.10."_ (only [workflows you marked](docs/HOW-IT-WORKS.md#workflows))
+
+What each of these can and cannot do: [How it works](docs/HOW-IT-WORKS.md).
 
 ## Install in Claude Desktop
 
@@ -46,12 +59,11 @@ tried yet.
 
 - **Read-only by default.** Changes need the _Allow changes_ switch, and each one is planned first and then needs your
   approval. A change to a Service Definition is only written to the XIQ-SE database: you push it to the switches yourself
-  (_Configure Device_). Saving a policy domain acts at once on Fabric switches, when NAC authenticates a user.
+  (_Configure Device_). Saving a Policy Domain acts at once on Fabric switches, when NAC authenticates a user.
 - **It never deploys to your switches**, except through workflows you mark for it in XIQ-SE (a workflow can do anything).
-  Without them, even in write mode it only changes the XIQ-SE database. It does not enforce and does
-  not push configuration, so write mode alone cannot break the network. You deploy in the XIQ-SE GUI (_Configure Device_ →
-  _Enforce Preview_ shows what will change and lets you pick the parts). Some changes still act at once, e.g. end-system groups and
-  reauthentication in NAC, so read each plan.
+  It does not enforce and does not push configuration: you deploy in the XIQ-SE GUI (_Configure Device_ → _Enforce
+  Preview_ shows what will change and lets you pick the parts). Some changes still act at once, e.g. saving a Policy
+  Domain, end-system groups and reauthentication in NAC, or archiving a Fabric Engine configuration, so read each plan.
 - **The assistant cannot write its own changes.** The only exception is the **DANGER ZONE** _custom mutations_ mode, off by
   default, supported only with Claude Code and not offered in the Claude Desktop form (see
   [How it works](docs/HOW-IT-WORKS.md)). Even there removals are refused and you approve each change.
